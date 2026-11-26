@@ -26,6 +26,7 @@ from pathlib import Path
 from . import db, songs
 from . import songs as songs_mod   # (_music_bed has a local named songs)
 from .config import DATA_DIR, ROOT, load as load_config
+from .highlights import potm_label, potm_pick
 from .ingest import ensure_dem
 from .launch import cs2_running, find_cs2_path
 
@@ -2148,6 +2149,11 @@ def _pin_song(overrides: dict | None) -> dict | None:
     return {**(overrides or {}), "cine_music": song.name} if song else overrides
 
 
+def _play_highlight(demo_id: str, v: dict) -> dict | None:
+    """The highlight a montage play was recorded from: saved with the clip, else the match's."""
+    return (v.get("ctx") or {}).get("highlight") or next((h for h in db.get_highlights(demo_id) if h["id"] == v.get("highlight_id")), None)
+
+
 def _lineup_entry(cine, demo_id: str, v: dict) -> tuple[dict | None, int]:
     """(player card, kills) of one montage play for the end card's line-up; (None, 0) when it cannot be told."""
     if v.get("external"):
@@ -2157,6 +2163,15 @@ def _lineup_entry(cine, demo_id: str, v: dict) -> tuple[dict | None, int]:
         return cine.player_card(h), len(cine.video_kills(demo_id, v))
     except (KeyError, OSError, ValueError, TypeError):
         return None, 0
+
+
+def montage_hits(infos: list[dict]) -> list[float]:
+    """Montage times of every slow-motion kill of pieces played one after the other. Pure function; unit-tested."""
+    t, out = 0.0, []
+    for inf in infos:
+        out += [t + float(h) for h in inf.get("hits") or []]
+        t += float(inf.get("seconds") or 0)
+    return out
 
 
 def montage_timeline(infos: list[dict]) -> tuple[float, float | None, list[tuple[float, float]]]:
@@ -2281,14 +2296,37 @@ def _join(files: list[Path], infos: list[dict], out: Path, list_file: Path) -> N
         raise RuntimeError("joining the videos failed: " + r.stderr[-400:])
 
 
+def cut_bed(pieces: list[tuple[object, float, float]], t_end: float, xfade: float = 3.0) -> list[tuple[object, float, float]]:
+    """The pieces (song, start, end) of a bed cut so it plays exactly `t_end` seconds, each piece crossfading `xfade`
+    seconds into the previous (pieces_bed_args): the piece playing at t_end is shortened. Pure function; unit-tested."""
+    out, at = [], 0.0   # at: montage time the next piece starts
+    for song, a, b in pieces:
+        if at + (b - a) >= t_end:   # (the piece before ends at at + xfade < t_end: this one still fades in fully)
+            out.append((song, a, a + (t_end - at)))
+            return out
+        out.append((song, a, b))
+        at += (b - a) - xfade
+    return out
+
+
+def finale_start(drop: float, kill_at: float, t_end: float, xfade: float = 3.0) -> float:
+    """Where in the finale song its piece starts so the song's `drop` lands on montage time `kill_at`, the piece
+    fading in over the last `xfade` seconds of a bed cut at `t_end` (cut_bed). Pure function; unit-tested."""
+    return drop - (kill_at - (t_end - xfade))
+
+
 def _music_bed(cine, ffprobe: Path, first: Path, offset: float, total: float, work_dir: Path, stamp: str,
-               follow: list[str] | None = None):
+               follow: list[str] | None = None, finale: tuple[Path, float, float] | None = None):
     """(one track for the whole montage, the names of the songs after `first`): the loud pieces of `first` from
     `offset` (cinematic.song_pieces: no intro, outro or long quiet stretch), then, when the montage is longer, the
     pieces of the next songs, all crossfading. (None, []) when the song plays straight through without a cut.
     follow: the follow-up songs in the order to use them (the montage plan put its drops there); else the songs
-    not heard for the longest time."""
+    not heard for the longest time.
+    finale: (song, start, t_end): the bed stops at t_end (cut_bed) and that song plays on from `start`, so its drop
+    lands on the play of the montage's last kill (finale_start)."""
     gains: dict[str, float] = {}
+    if finale:
+        total = finale[2]   # only the songs heard before the switch are picked (and marked as used)
 
     def pieces(f: Path) -> list[tuple[float, float]]:
         fi = songs_mod.analyze(FFMPEG_EXE, f)
@@ -2296,7 +2334,7 @@ def _music_bed(cine, ffprobe: Path, first: Path, offset: float, total: float, wo
         return fi["pieces"] if fi else [(0.0, cine.probe_video(ffprobe, f)["duration"])]
     songs = [(first, pieces(first))]
     used, n = bed_pieces(songs, offset, total)
-    if len(used) == 1 and used[0][2] - used[0][1] >= total:
+    if not finale and len(used) == 1 and used[0][2] - used[0][1] >= total:
         return None, []   # one piece covers the montage: the song as it is
     picked: list[Path] = []
 
@@ -2304,26 +2342,32 @@ def _music_bed(cine, ffprobe: Path, first: Path, offset: float, total: float, wo
         got = bed_pieces(songs, offset, total)[0]
         return sum(b - a for _, a, b in got) - 3.0 * (len(got) - 1) >= total + 2.0
     while not covered():
-        if follow is not None:
-            nxt = next((cine.MUSIC_DIR / x for x in follow[len(picked):] if (cine.MUSIC_DIR / x).is_file()), None)
-        else:
+        nxt = next((cine.MUSIC_DIR / x for x in (follow or [])[len(picked):] if (cine.MUSIC_DIR / x).is_file()), None)
+        if nxt is not None:
+            cine.note_used(nxt.name)
+        else:   # no plan, or the plan's songs ran out (the play-of-the-montage replay came after it)
             nxt = cine.pick_music({"cine_music": ""}, exclude={first.name, *(p.name for p in picked)})
         if nxt is None or nxt.name in {first.name, *(p.name for p in picked)}:
             break
-        if follow is not None:
-            cine.note_used(nxt.name)
         picked.append(nxt)
         songs.append((nxt, pieces(nxt)))
     used, n = bed_pieces(songs, offset, total)
+    names = [p.name for p in picked[:max(0, n - 1)]]
+    if finale:
+        fi = songs_mod.analyze(FFMPEG_EXE, finale[0])
+        gains[str(finale[0])] = float((fi or {}).get("gain_db") or 0.0)
+        used = cut_bed(used, finale[2]) + [(finale[0], finale[1], float((fi or {}).get("duration") or finale[1] + 60))]
+        names.append(finale[0].name)
     bed = work_dir / f"music_bed_{stamp}.m4a"
     r = subprocess.run(cine.pieces_bed_args(FFMPEG_EXE, used, bed, gains=[gains.get(str(f), 0.0) for f, _, _ in used]),
                        capture_output=True, text=True)
     if r.returncode != 0 or not bed.exists():
         bed.unlink(missing_ok=True)
         return None, []
-    return bed, [p.name for p in picked[:max(0, n - 1)]]
+    return bed, names
 
 
+FINALE_XFADE = 3.0   # the crossfade into the play of the montage's song: bed_pieces' crossfade (pieces_bed_args)
 DROP_TOLERANCE = 0.3   # seconds between a slow-motion kill and the drop it lands on
 
 
@@ -2492,8 +2536,7 @@ def _plan_montage(plays: list[tuple[str, dict]], overrides: dict | None, intro: 
             beats_of.append(fi["beats"] if beat_cuts else [])
             used_follow.append(name)
             have += cine.pieces_length(fi["pieces"]) - 3.0
-        hls = [(v.get("ctx") or {}).get("highlight") or next((h for h in db.get_highlights(d) if h["id"] == v.get("highlight_id")), None)
-               for d, v in plays]
+        hls = [_play_highlight(d, v) for d, v in plays]
         sizes = [play_score(v, h) for (_, v), h in zip(plays, hls)]
         top = max(sizes) or 1
         order, picked, offset = plan_song_order(
@@ -2800,6 +2843,10 @@ def _render_song_montage(plays: list[tuple[str, dict]], overrides: dict | None, 
         plan_song, plan_offset, per_play, order = mp["song"], mp["offset"], mp["per_play"], mp["order"]
         if mp["note"]:
             _squad_job["drops"] = mp["note"]
+        # the play of the montage: the best play once more, after the others and before the end card
+        hls = [None if v.get("external") else _play_highlight(d, v) for d, v in plays] \
+            if last and load_config().get("montage_potm", True) else []
+        potm = potm_pick(hls) if hls else None
         # several plays render at once: one FFmpeg filter chain keeps only a core or two busy
         workers = max(1, min(int(load_config().get("render_parallel", 3) or 1), len(plays)))
         lock = threading.Lock()
@@ -2816,16 +2863,19 @@ def _render_song_montage(plays: list[tuple[str, dict]], overrides: dict | None, 
             _squad_job["piece_i"] = base + done[0]
             _squad_job["piece_frac"] = sum(fracs.values())
 
-        def render(i: int) -> dict:
+        def render(i: int, replay: bool = False) -> dict:
             if _squad_job.get("status") != "running":
                 raise RuntimeError("cancelled")
             demo_id, v = plays[i]
+            k = len(plays) if replay else i   # the replay's progress apart from the play's own
 
             def prog(stage: str, frac: float | None) -> None:
                 with lock:
-                    fracs[i] = frac if frac is not None else fracs.get(i, 0.0)
+                    fracs[k] = frac if frac is not None else fracs.get(k, 0.0)
                     publish(i, stage, frac)
-            pp = per_play[i]
+            # the replay: every kill in slow motion, flashing in and out, nothing timed to its first place in the song
+            pp = {"slow": True, "t_in": "flash", "t_out": "flash" if load_config().get("montage_outro", True) else None,
+                  "swoop": per_play[i].get("swoop")} if replay else per_play[i]
             nv = cine.cinematic_for_video(demo_id, v, FFMPEG_EXE, ffprobe, VIDEOS_DIR, overrides=overrides, progress=prog,
                                           montage_piece=True, slow=pp.get("slow", True), lead=pp.get("lead"),
                                           trim=pp.get("trim", 0.0), t_in=pp.get("t_in"), t_out=pp.get("t_out"),
@@ -2833,7 +2883,7 @@ def _render_song_montage(plays: list[tuple[str, dict]], overrides: dict | None, 
             with lock:
                 if not nv.get("cine_path"):   # a cached piece stays in the cache
                     made_files.append(VIDEOS_DIR / demo_id / nv["cine"])
-                fracs.pop(i, None)
+                fracs.pop(k, None)
                 done[0] += 1
                 publish(i, "done", None)
             return nv
@@ -2841,17 +2891,38 @@ def _render_song_montage(plays: list[tuple[str, dict]], overrides: dict | None, 
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="piece") as ex:
             futs = [ex.submit(render, i) for i in range(len(plays))]
+            if potm is not None:
+                futs.append(ex.submit(render, potm, True))
             try:
                 results = [f.result() for f in futs]   # in play order
             except BaseException:
                 for f in futs:
                     f.cancel()
                 raise
+        potm_nv = results.pop() if potm is not None else None
+        potm_info, potm_card = None, 0.0
         for i in order:   # joined in the planned order
             (demo_id, _), nv = plays[i], results[i]
             pieces.append(Path(nv["cine_path"]) if nv.get("cine_path") else VIDEOS_DIR / demo_id / nv["cine"])
             infos.append({**nv["cine_info"], "_play": i})
-        cached = {Path(nv["cine_path"]) for nv in results if nv.get("cine_path")}
+        cached = {Path(nv["cine_path"]) for nv in results + [potm_nv] if nv and nv.get("cine_path")}
+        if potm_nv is not None:
+            _squad_job["piece"] = "making the play of the montage"
+            h, (pd, pv) = hls[potm], plays[potm]
+            replay = Path(potm_nv["cine_path"]) if potm_nv.get("cine_path") else VIDEOS_DIR / pd / potm_nv["cine"]
+            card = work_dir / f"montage_potm_{stamp}.mp4"
+            who = (_lineup_entry(cine, pd, pv)[0] or {}).get("name") or h.get("player_name") or pv.get("player") or ""
+            secs = cine.make_potm_card(FFMPEG_EXE, ffprobe, replay, float((potm_nv["cine_info"].get("hits") or [1.0])[0]),
+                                       card, who, potm_label(h), int(load_config().get("record_crf", 20)))
+            potm_card = secs
+            if secs:
+                pieces.append(card)
+                infos.append({"seconds": secs})
+            else:
+                card.unlink(missing_ok=True)
+            pieces.append(replay)
+            potm_info = dict(potm_nv["cine_info"])   # no "_play": the replay gets no second caster line
+            infos.append(potm_info)
         if intro and pieces:
             _squad_job["piece"] = "making the intro"
             card = work_dir / f"montage_intro_{stamp}.mp4"
@@ -2899,16 +2970,32 @@ def _render_song_montage(plays: list[tuple[str, dict]], overrides: dict | None, 
                 offset = plan_offset
             else:
                 offset = cine.music_offset(FFMPEG_EXE, music, hit, total) if (opts.get("cine_music_sync") and hit is not None) else 0.0
+            # the play of the montage gets its own song, chosen so a drop lands on its last kill
+            finale, finale_kill = None, None
+            kills = (potm_info or {}).get("kills_out") or (potm_info or {}).get("hits")
+            if kills:
+                t_replay = sum(float(x.get("seconds") or 0) for x in infos[:next(k for k, x in enumerate(infos) if x is potm_info)])
+                t_end = t_replay - potm_card + FINALE_XFADE / 2       # the crossfade centred on the card's start
+                finale_kill = t_replay + float(kills[-1])
+                lead = finale_kill - (t_end - FINALE_XFADE)
+                got = cine.finale_song(lead, total - finale_kill + 2.0, {music.name, *(mp.get("follow") or [])})
+                if got:
+                    finale = (got[0], finale_start(got[1], finale_kill, t_end), t_end)
+                    _squad_job["drops"] = ((_squad_job.get("drops") or "") + f" · play of the montage on a drop of {got[0].stem}").lstrip(" ·")
+                else:
+                    finale_kill = None
             # longer than the song: the songs not heard for the longest time follow it, crossfading, instead of a loop
             bed, songs = _music_bed(cine, ffprobe, music, offset, total, work_dir, stamp,
-                                    follow=mp["follow"] if plan_song is not None else None)
+                                    follow=mp["follow"] if plan_song is not None else None, finale=finale)
             src, off = (bed, 0.0) if bed else (music, offset)
             fi = songs_mod.analyze(FFMPEG_EXE, music)
             # the build-up into the drops the plays' kills land on: muffled music, a riser, a moment of silence
             music_fx, risers = "", []
-            if plan_song is not None and opts.get("cine_drop_fx", True):
-                music_fx, risers = cine.drop_fx(cine.buildup_drops(mp.get("drops_at") or []),
-                                                float(mp.get("beat") or (fi or {}).get("beat") or 0.5), total)
+            if opts.get("cine_drop_fx", True) and (plan_song is not None or (bed and finale_kill)):
+                build = cine.buildup_drops(mp.get("drops_at") or []) if plan_song is not None else []
+                if bed and finale_kill:   # always the full build-up into the play of the montage's drop
+                    build = [t for t in build if t < finale_kill - FINALE_XFADE] + [finale_kill]
+                music_fx, risers = cine.drop_fx(build, float(mp.get("beat") or (fi or {}).get("beat") or 0.5), total)
             sfx_on = bool(opts.get("cine_sfx", True))
             try:
                 r = subprocess.run(cine.montage_music_args(
@@ -2916,7 +3003,8 @@ def _render_song_montage(plays: list[tuple[str, dict]], overrides: dict | None, 
                     gain_db=0.0 if bed else float((fi or {}).get("gain_db") or 0.0), music_fx=music_fx,
                     risers=risers if sfx_on else [], riser=cine.sfx.file_for("riser") if sfx_on and risers else None,
                     riser_vol=float(opts.get("cine_sfx_volume", 0.8)) * cine.SFX_LEVEL["riser"],
-                    duck_shots=bool(opts.get("cine_duck", True)), voices=voices, voice_vol=voice_vol),
+                    duck_shots=bool(opts.get("cine_duck", True)), voices=voices, voice_vol=voice_vol,
+                    quiet=montage_hits(infos)),
                     capture_output=True, text=True)
             finally:
                 if bed:

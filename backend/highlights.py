@@ -288,3 +288,53 @@ def _merge(hs: list[dict]) -> list[dict]:
         else:
             merged.append(dict(h))
     return merged + rest
+
+
+# ---- play of the montage ----------------------------------------------------------------------------------------
+
+POTM_KILLS = {0: 0, 1: 1, 2: 3, 3: 6, 4: 10, 5: 16}   # an ace is a step above any 4K
+POTM_CLUTCH = {1: 1, 2: 3, 3: 6, 4: 9, 5: 12}         # added for a 1vN clutch: a 1v4 4K beats a plain ace
+POTM_TAGS = {"noscope": 2, "while blind": 2, "knife": 3, "wallbang": 1, "through smoke": 1, "airborne": 1}
+POTM_QUICK = 4.0   # seconds: a kill this soon after the previous one adds speed (the sooner, the more, up to 1)
+
+
+def potm_score(h: dict | None, tickrate: int = TICKRATE) -> float:
+    """How good a montage play is to replay as the play of the montage: the kills (an ace far ahead), a clutch by
+    how many it was against, how fast the kills came one after the other, and the rare kills (noscope, blind,
+    knife, wallbang, smoke, airborne, collateral). Between two 4Ks the faster or the clutch one wins; a slow ace
+    still beats a quick plain 4K. 0 for a play without data (filmed outside the app). Pure function; unit-tested."""
+    if not h:
+        return 0.0
+    ticks = sorted(h.get("kills") or [])
+    n = len(ticks)
+    score = float(POTM_KILLS.get(min(n, 5), 16))
+    if h.get("type") == "clutch":
+        score += POTM_CLUTCH.get(min(int(h.get("n") or 1), 5), 12)
+    score += sum(max(0.0, 1 - (b - a) / tickrate / POTM_QUICK) for a, b in zip(ticks, ticks[1:]))
+    score += sum(POTM_TAGS.get(t, 0) for t in h.get("tags") or [])
+    if "collateral" in str(h.get("description") or ""):
+        score += 1.5
+    return round(score, 3)
+
+
+def potm_pick(hs: list[dict | None], min_plays: int = 3) -> int | None:
+    """The index of the play of the montage among the plays' highlights (None for a play without data): the best
+    potm_score, more kills on a tie, the earlier play after that. None when the montage has fewer than `min_plays`
+    plays or none with a kill. Pure function; unit-tested."""
+    if len(hs) < min_plays:
+        return None
+    best = max(range(len(hs)), key=lambda i: (potm_score(hs[i]), len((hs[i] or {}).get("kills") or []), -i))
+    return best if (hs[best] or {}).get("kills") else None
+
+
+def potm_label(h: dict, tickrate: int = TICKRATE) -> str:
+    """The small line of the play-of-the-montage card: "1v3 clutch · ACE · 4.2 s" (the clutch, the kills, how
+    long from the first kill to the last). Pure function; unit-tested."""
+    ticks = sorted(h.get("kills") or [])
+    n = len(ticks)
+    parts = [f"1v{int(h.get('n') or 1)} clutch"] if h.get("type") == "clutch" else []
+    if n:
+        parts.append("ACE" if n >= 5 else f"{n}K" if n > 1 else "1 kill")
+    if n > 1:
+        parts.append(f"{(ticks[-1] - ticks[0]) / tickrate:.1f} s")
+    return " · ".join(parts)

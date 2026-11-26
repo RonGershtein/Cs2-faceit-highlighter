@@ -1042,3 +1042,33 @@ def test_fail_args_freezes_the_end_with_a_scratch():
     finally:
         for f in files:
             f.unlink(missing_ok=True)
+
+
+def test_play_of_the_montage_drop_lands_on_its_last_kill():
+    from backend import record, songs
+    x = 3.0
+    pieces = [("a", 10.0, 70.0), ("a", 90.0, 150.0), ("b", 0.0, 80.0)]
+
+    def length(ps):
+        return sum(b - a for _, a, b in ps) - x * (len(ps) - 1)
+    for t_end in (20.0, 59.0, 60.5, 100.0, 140.0):
+        cut = record.cut_bed(pieces, t_end, x)
+        assert abs(length(cut) - t_end) < 1e-9 and all(b - a > x for _, a, b in cut[1:])
+    assert record.cut_bed(pieces, 20.0, x) == [("a", 10.0, 30.0)]
+    # the finale song fades in over the bed's last 3 s: its drop at 75 s lands on the kill at 130 s
+    t_end, kill, drop = 100.0, 130.0, 75.0
+    a = record.finale_start(drop, kill, t_end, x)
+    assert a >= 0 and (t_end - x) + (drop - a) == kill
+    info = {"duration": 200.0, "drops": [20.0, 60.0, 90.0, 190.0], "strengths": [1.0, 0.7, 0.9, 1.0]}
+    assert songs.finale_drop(info, 40.0, 20.0) == (90.0, 0.9)     # 20 s too early, 190 s too late to finish on
+    assert songs.finale_drop(info, 195.0, 0.0) is None
+
+
+def test_montage_keeps_the_music_on_slow_motion_kills():
+    from pathlib import Path
+    from backend.cinematic import montage_music_args
+    from backend.record import montage_hits
+    assert montage_hits([{"seconds": 3.5}, {"seconds": 10, "hits": [6.0]}, {"seconds": 8, "hits": [2.0, 5.0]}]) == [9.5, 15.5, 18.5]
+    a = montage_music_args(Path("ff"), Path("v.mp4"), Path("s.mp3"), Path("o.mp4"), 60, 0, 0.7, duck_shots=True, quiet=[9.5])
+    g = a[a.index("-filter_complex") + 1]
+    assert r"[gk]volume='1-min(1\,between(t\,7.000\,11.100))'" in g and "[m0][gkq]sidechaincompress" in g

@@ -130,3 +130,23 @@ def test_clutch_label_counts_kills_before_the_clutch():
              kill(3000, "ct1", "t2"), kill(3200, "ct1", "t3")]
     cl = types(detect(kills, rounds), "clutch")
     assert cl and cl[0]["kills"] == [2000, 3000, 3200] and cl[0]["description"].endswith("(3K)")
+
+
+def test_play_of_the_montage():
+    from backend.highlights import potm_label, potm_pick, potm_score
+
+    def play(n, gap=3.0, typ="multikill", vs=None, tags=()):
+        return {"type": typ, "n": vs or n, "kills": [round(i * gap * T) for i in range(n)], "tags": list(tags)}
+    slow_ace, quick_4k = play(5, gap=8), play(4, gap=0.5)
+    assert potm_score(slow_ace) > potm_score(quick_4k)                          # an ace beats most 4Ks
+    assert potm_score(play(4, gap=1)) > potm_score(play(4, gap=6))              # two 4Ks: the faster one
+    assert potm_score(play(4, typ="clutch", vs=3)) > potm_score(play(4, gap=1))  # ... or the clutch one
+    assert potm_score(play(4, typ="clutch", vs=4)) > potm_score(slow_ace)        # a 1v4 4K beats a plain ace
+    assert potm_score(play(3, tags=["noscope"])) > potm_score(play(3))
+    assert potm_score(None) == 0
+    assert potm_pick([play(3), play(4, gap=6), play(4, gap=1), None]) == 2
+    assert potm_pick([play(4), play(4)]) is None                               # too few plays to need one
+    assert potm_pick([None, None, None]) is None                               # nothing to tell
+    assert potm_pick([play(4), play(4), play(3)]) == 0                         # a tie: the earlier play
+    assert potm_label(play(5, gap=1, typ="clutch", vs=3)) == "1v3 clutch · ACE · 4.0 s"
+    assert potm_label(play(1)) == "1 kill"

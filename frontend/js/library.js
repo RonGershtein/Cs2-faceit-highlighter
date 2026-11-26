@@ -228,12 +228,13 @@
       $('multi-grade').value = c.cine_look === false ? 'off' : (c.cine_grade || 'teal_orange');
       $('multi-trans').value = c.montage_transition || 'mixed';
       $('multi-outro').checked = c.montage_outro !== false;
+      $('multi-potm').checked = c.montage_potm !== false;
       $('multi-swoop').checked = c.montage_swoop !== false;
     } catch (_) { /* defaults */ }
   }
   function montageLook() {
     const g = $('multi-grade').value;
-    return { montage_slow: $('multi-slow').value, montage_casters: $('multi-casters').value, montage_transition: $('multi-trans').value, montage_outro: $('multi-outro').checked,
+    return { montage_slow: $('multi-slow').value, montage_casters: $('multi-casters').value, montage_transition: $('multi-trans').value, montage_outro: $('multi-outro').checked, montage_potm: $('multi-potm').checked,
       montage_swoop: $('multi-swoop').checked, cine_look: g !== 'off', ...(g !== 'off' ? { cine_grade: g } : {}) };
   }
   $('multi-cine').addEventListener('change', syncMultiStyle);

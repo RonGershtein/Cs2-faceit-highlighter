@@ -37,7 +37,7 @@ CARD_BG = "0x2a2f3a"                   # blank avatar colour
 # cine_* keys of config.toml that the UI can change per job (see options())
 OPTION_KEYS = ("cine_slow", "cine_kills", "cine_smooth", "cine_game_volume", "cine_music_volume", "cine_music",
                "cine_music_sync", "cine_kill_beats", "cine_drop_fx", "cine_sfx", "cine_sfx_volume", "cine_duck", "cine_beat_fx", "cine_trim", "cine_trim_lead", "cine_fast", "cine_skip_waits", "cine_ramp",
-               "cine_impact", "cine_look", "cine_grade", "cine_clutch", "cine_fade", "cine_title", "cine_counter", "cine_card", "cine_voice",
+               "cine_impact", "cine_slow_fx", "cine_look", "cine_grade", "cine_clutch", "cine_fade", "cine_title", "cine_counter", "cine_card", "cine_voice",
                "cine_voice_volume", "cine_voice_pick")
 TRIM_MODES = ("off", "cut", "fast")   # dead time between kills: keep / drop / fast-forward
 
@@ -868,11 +868,15 @@ def _atempo_chain(factor: float) -> str:
     return ",".join(parts)
 
 
-def _impact(kills_rel: list[float], fps: float, shake_rel: float | None = None) -> str:
+def _impact(kills_rel: list[float], fps: float, shake_rel: float | None = None, push_rel: float | None = None,
+            punch: bool = True) -> str:
     """zoompan (8 % punch that decays over ~0.3 s) and eq flash on each kill; times relative to the segment.
-    shake_rel: a kill (the play's last) that also shakes the picture for a moment, inside the room the punch makes."""
+    shake_rel: a kill (the play's last) that also shakes the picture for a moment, inside the room the punch makes.
+    push_rel: a kill the picture slowly zooms in towards from the segment's start (14 %), letting go on it.
+    punch=False: only the push-in (cine_impact off)."""
     tau = max(1.0, 0.3 * fps)
-    z = ["if(gte(in\\,%d)\\,exp(-(in-%d)/%.1f)\\,0)" % (round(k * fps), round(k * fps), tau) for k in kills_rel]
+    z = ["if(gte(in\\,%d)\\,exp(-(in-%d)/%.1f)\\,0)" % (round(k * fps), round(k * fps), tau) for k in kills_rel] \
+        if punch else ["0"]
     fl = ["if(between(t\\,%.3f\\,%.3f)\\,1-(t-%.3f)/0.15\\,0)" % (k, k + 0.15, k) for k in kills_rel]
 
     def mx(xs: list[str]) -> str:
@@ -888,8 +892,73 @@ def _impact(kills_rel: list[float], fps: float, shake_rel: float | None = None) 
         w = 2 * math.pi * 12 / fps
         x = f"max(0\\,min(iw-iw/zoom\\,{x}+iw*0.011*{dec}*sin((in-{f0})*{w:.4f})))"
         y = f"max(0\\,min(ih-ih/zoom\\,{y}+ih*0.011*{dec}*cos((in-{f0})*{w * 1.3:.4f})))"
-    return (f"zoompan=z='1+0.08*{mx(z)}':x='{x}':y='{y}':d=1:s=WxH:fps={fps:g}"
-            f",eq=brightness='0.3*{mx(fl)}':eval=frame")
+    push = ""
+    if push_rel is not None and push_rel * fps >= 2:
+        kf = round(push_rel * fps)
+        push = f"+{SLOW_PUSH}*if(lt(in\\,{kf})\\,pow(in/{kf}\\,1.5)\\,0)"
+    zp = f"zoompan=z='1+0.08*{mx(z)}{push}':x='{x}':y='{y}':d=1:s=WxH:fps={fps:g}"
+    return zp + (f",eq=brightness='0.3*{mx(fl)}':eval=frame" if punch else "")
+
+
+# ---- the slow-motion looks: each slow-motion kill gets a few of them, picked at random ----------------------------
+
+SLOW_FX = ("bloom", "push", "rgb", "trails")
+SLOW_PUSH = 0.14      # the push-in's zoom at the kill
+KILL_QUIET = (2.5, 1.6)   # seconds before / after a slow-motion kill the game sound does not duck the music
+
+
+def slowmo_fx(seed: str) -> list[str]:
+    """The looks of one slow-motion kill: one to three of SLOW_FX, random but the same for the same `seed` (the clip
+    and the kill), so a montage piece comes out the same every time. Pure function; unit-tested."""
+    import zlib
+    rnd = random.Random(zlib.crc32(seed.encode("utf-8")))
+    return sorted(rnd.sample(SLOW_FX, rnd.choice((1, 2, 2, 3))))
+
+
+def slow_start(segs: list[Seg], t: float) -> float:
+    """Output time where the slow motion around source time `t` begins (its ramp included). Pure function."""
+    acc, start = 0.0, None
+    for a, b, s in segs:
+        if s < 0.999:
+            start = acc if start is None else start
+        else:
+            start = None
+        if a <= t <= b:
+            return start if start is not None else acc + (t - a) / s
+        acc += (b - a) / s
+    return acc
+
+
+def slow_fx_chain(fx: list[dict], width: int) -> str:
+    """The filters (after the concat, on output time) for the looks of the slow-motion kills fx = [{"at": the kill,
+    "from": where its slow motion starts, "fx": [...]}]: motion trails up to the kill, a bloom flash and an RGB split
+    on it ("push" is made in the kill's segment, see _impact). "" without any. Pure function; unit-tested."""
+    def when(key: str, a, b) -> str:
+        return "+".join(f"between(t\\,{a(f):.3f}\\,{b(f):.3f})" for f in fx if key in f["fx"])
+    out = []
+    trails = when("trails", lambda f: f["from"], lambda f: f["at"] - 0.03)
+    if trails:
+        out.append(f"tmix=frames=6:weights='1 1 2 2 3 4':enable='{trails}'")
+    bloom = when("bloom", lambda f: f["at"], lambda f: f["at"] + 0.45)
+    if bloom:
+        k = "+".join(f"between(T\\,{f['at']:.3f}\\,{f['at'] + 0.45:.3f})*(1-(T-{f['at']:.3f})/0.45)"
+                     for f in fx if "bloom" in f["fx"])
+        out.append(f"format=yuv420p,split[bx][by];[by]gblur=sigma=30:enable='{bloom}'[bg];"
+                   f"[bx][bg]blend=c0_expr='A+0.5*({k})*(B-A*B/255)':c1_expr=A:c2_expr=A:enable='{bloom}'")
+    rgb = when("rgb", lambda f: f["at"], lambda f: f["at"] + 0.2)
+    if rgb:
+        px = max(2, round(width / 192))
+        out.append(f"rgbashift=rh=-{px}:bh={px}:enable='{rgb}',format=yuv420p")
+    return ",".join(out)
+
+
+def quiet_key(hits: list[float]) -> str:
+    """volume filter that mutes the duck's key (the game sound) around the slow-motion kills, so the music keeps its
+    drop there; "" without hits. Pure function."""
+    if not hits:
+        return ""
+    w = "+".join(f"between(t\\,{h - KILL_QUIET[0]:.3f}\\,{h + KILL_QUIET[1]:.3f})" for h in hits)
+    return f"volume='1-min(1\\,{w})':eval=frame"
 
 
 PULSE_SECONDS = 0.16
@@ -939,7 +1008,7 @@ def sfx_events(segs: list[Seg], slow_kills: list[float]) -> list[tuple[str, floa
     return sorted(("impact", round(out_time(segs, k), 3), 0.0) for k in slow_kills)
 
 
-SFX_LEVEL = {"impact": 0.9, "riser": 0.45}   # each effect's level at 100 %
+SFX_LEVEL = {"impact": 0.3, "riser": 0.45}   # each effect's level at 100 % (the impact under the song's drop, not over it)
 # the music under the gunshots: gentle, and slow enough to start that the hit of a drum on the same moment gets through
 DUCK = "sidechaincompress=threshold=0.1:ratio=2.5:attack=25:release=250:makeup=1"
 
@@ -951,8 +1020,10 @@ def build_filter(segs: list[Seg], *, fps: float, width: int, height: int, smooth
                  music_later: bool = False, lut: Path | None = None, edge_in: str | None = None,
                  edge_out: str | None = None, reframe: str | None = None, shake: float | None = None,
                  echo: bool = False, pulse: list[float] | None = None, sfx: list[dict] | None = None,
-                 music_fx: str = "", music_gain_db: float = 0.0, duck_shots: bool = False, hold: float = 0.0) -> str:
-    """shake: source time of the kill that shakes the picture; echo: an echo on the slowed-down sound of a
+                 music_fx: str = "", music_gain_db: float = 0.0, duck_shots: bool = False, hold: float = 0.0,
+                 slow_fx: list[dict] | None = None) -> str:
+    """slow_fx: the looks of the slow-motion kills [{"src": source time, "at", "from", "fx"}] (slow_fx_chain; "push"
+    goes into the kill's segment), and the music is not ducked around them (quiet_key). shake: source time of the kill that shakes the picture; echo: an echo on the slowed-down sound of a
     slow-motion kill; pulse: output times of a light flash on the beat; sfx: [{"idx": input, "at": output time,
     "skip": seconds of the file to skip, "vol"}] sound effects mixed in; music_fx: filters for the music (drop_fx);
     music_gain_db: the song's loudness correction; duck_shots: the music dips under the game's loud sounds;
@@ -974,9 +1045,10 @@ def build_filter(segs: list[Seg], *, fps: float, width: int, height: int, smooth
         cut_before = i > 0 and a > segs[i - 1][1] + 0.01          # footage left out between the two segments
         cut_after = i + 1 < len(segs) and segs[i + 1][0] > b + 0.01
         ks = [k - a for k in kills if a <= k < b]
-        if impact and ks:
+        push = next((f["src"] - a for f in slow_fx or [] if "push" in f["fx"] and a <= f["src"] < b), None) if s < 1.0 else None
+        if (impact and ks) or push is not None:
             sh = shake - a if shake is not None and a <= shake < b else None
-            v += "," + _impact(ks, fps, sh).replace("s=WxH", f"s={width}x{height}")
+            v += "," + _impact(ks or [0.0], fps, sh, push, punch=bool(impact and ks)).replace("s=WxH", f"s={width}x{height}")
         if abs(s - 1.0) > 1e-3:
             v += f",setpts=PTS/{s:.4f}"
             if s > 1.5:
@@ -988,6 +1060,8 @@ def build_filter(segs: list[Seg], *, fps: float, width: int, height: int, smooth
             if smooth and s < 1.0:
                 v += f",minterpolate=fps={fps:g}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1"
             au += "," + _atempo_chain(s)
+            if slow_fx and s < 0.6 and ks:   # the game sound muffled until the kill, which then cuts through clean
+                au += f",lowpass=f=700:enable='lt(t\\,{max(0.0, ks[0] / s - 0.04):.3f})'"
             if echo and s < 0.6 and ks:   # the slow-motion shot rings out
                 au += ",aecho=0.8:0.6:70|150:0.35|0.2"
             if s > 1.5:
@@ -1024,6 +1098,10 @@ def build_filter(segs: list[Seg], *, fps: float, width: int, height: int, smooth
     if pulse:
         parts.append(f"{cur}{pulse_filter(pulse)}[vp]")
         cur = "[vp]"
+    looks = slow_fx_chain(slow_fx or [], width)
+    if looks:
+        parts.append(f"{cur}{looks}[vsf]")
+        cur = "[vsf]"
     if reframe:
         parts.append(f"{cur}{reframe}[vr]")
         cur = "[vr]"
@@ -1063,7 +1141,10 @@ def build_filter(segs: list[Seg], *, fps: float, width: int, height: int, smooth
         parts.append(f"[1:a]atrim=start=0:end={total:.3f},asetpts=PTS-STARTPTS,{gain}{fx}{mvol},"
                      f"afade=t=in:st=0:d=1.5,afade=t=out:st={fade_out:.3f}:d=2" + ("[am0]" if duck_now else "[am]"))
         if duck_now:
-            parts.append(f"[am0][agk]{DUCK}[am]")
+            q = quiet_key([f["at"] for f in slow_fx or []])
+            if q:
+                parts.append(f"[agk]{q}[agq]")
+            parts.append(f"[am0][{'agq' if q else 'agk'}]{DUCK}[am]")
         mix.append("[am]")
     for j, at in enumerate(voices or []):
         idx = j + (2 if has_music else 1)
@@ -1610,6 +1691,8 @@ def make_cinematic(ffmpeg: Path, ffprobe: Path, src: Path, dst: Path, kill_times
                 if 0.3 <= t_ <= total_out - 0.2 and t_ - last >= 0.9:
                     pulse.append(round(t_, 3))
                     last = t_
+    looks = [{"src": k, "at": out_time(segs, k), "from": slow_start(segs, k), "fx": slowmo_fx(f"{src.name}|{k:.2f}")}
+             for k in slow_kills] if opts.get("cine_slow_fx", True) else []
     graph = build_filter(segs, fps=fps, width=width, height=height, smooth=bool(opts.get("cine_smooth")), kills=kills,
                          impact=bool(opts.get("cine_impact")), look=bool(opts.get("cine_look")),
                          fade=bool(opts.get("cine_fade")), has_music=has_music,
@@ -1622,7 +1705,7 @@ def make_cinematic(ffmpeg: Path, ffprobe: Path, src: Path, dst: Path, kill_times
                          edge_in=edge_in, edge_out=edge_out, reframe=REEL_FILTER if reel else None,
                          shake=kills[-1] if beat_fx and kills else None, echo=sfx_on, pulse=pulse, sfx=fx_list,
                          music_fx=music_fx, music_gain_db=float((song_info or {}).get("gain_db") or 0.0),
-                         duck_shots=bool(opts.get("cine_duck", True)), hold=0.25)
+                         duck_shots=bool(opts.get("cine_duck", True)), hold=0.25, slow_fx=looks)
     args += ["-filter_complex", graph, "-map", "[vc]", "-map", "[aout]", "-c:v", "libx264", "-preset", "veryfast",
              "-crf", str(crf), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
              "-frames:v", str(round(total_out * fps_out)), "-t", f"{total_out:.6f}", str(dst)]
@@ -1701,7 +1784,8 @@ def montage_music_args(ffmpeg: Path, video: Path, music: Path, dst: Path, total:
                        music_vol: float, duck: list[tuple[float, float]] | None = None, gain_db: float = 0.0,
                        music_fx: str = "", risers: list[tuple[float, float]] | None = None,
                        riser: Path | None = None, riser_vol: float = 0.45, duck_shots: bool = False,
-                       voices: list[tuple[Path, float]] | None = None, voice_vol: float = 1.0) -> list[str]:
+                       voices: list[tuple[Path, float]] | None = None, voice_vol: float = 1.0,
+                       quiet: list[float] | None = None) -> list[str]:
     """FFmpeg command laying one song (looped when the montage is longer, started `offset` seconds in) under the
     joined montage's own sound, dipping to 40 % while a voice line plays. gain_db: the song's loudness correction;
     music_fx: the build-up into the drops (drop_fx); risers: [(start, seconds to skip)] of the riser file `riser`;
@@ -1718,8 +1802,9 @@ def montage_music_args(ffmpeg: Path, video: Path, music: Path, dst: Path, total:
     if voices and win:     # the game under the casters
         parts.append(f"[0:a]volume='1-0.5*min(1\\,{win})':eval=frame[g0]")
         game = "[g0]"
-    if duck_shots:
-        parts += [f"{game}asplit=2[g][gk]", f"[m0][gk]{DUCK}[m]"]
+    if duck_shots:   # quiet: the slow-motion kills, where the game sound does not duck the music (quiet_key)
+        q = quiet_key(quiet or [])
+        parts += [f"{game}asplit=2[g][gk]"] + ([f"[gk]{q}[gkq]"] if q else []) + [f"[m0][{'gkq' if q else 'gk'}]{DUCK}[m]"]
         game = "[g]"
     mix = [game, "[m]"]
     if risers:
@@ -1932,6 +2017,17 @@ def _make_card(ffmpeg: Path, ffprobe: Path, piece: Path, at: float, dst: Path, w
             f.unlink(missing_ok=True)
 
 
+POTM_SECONDS = 3.0
+
+
+def make_potm_card(ffmpeg: Path, ffprobe: Path, piece: Path, at: float, dst: Path, player: str, label: str,
+                   crf: int = 20) -> float:
+    """Render the card in front of the play of the montage (the player, PLAY OF THE MONTAGE, what the play was),
+    animated as the intro card over a frame of the replay; its length, 0 when it failed."""
+    return _make_card(ffmpeg, ffprobe, piece, at, dst, {"big": (player or "?").upper(), "line": "PLAY OF THE MONTAGE",
+                                                        "small": label}, crf, POTM_SECONDS, "intro")
+
+
 LINEUP_MAX = 8
 OUTRO_LINEUP_SECONDS = 6.0
 
@@ -2076,8 +2172,31 @@ def pick_music(opts: dict, exclude: set[str] | None = None) -> Path | None:
 
 def fresh_order(exclude: set[str] | None = None) -> list[str]:
     """Every track name allowed in random picks (but `exclude`) in the order a montage should follow its first song
-    with: the hardest-hitting first, the ones heard recently later. Nothing is marked as used."""
-    return _random_order(exclude)
+    with (songs.follow_order: the strong songs not heard lately, picked at random, then the recent ones). Random:
+    compute it once per montage and pass it along. Nothing is marked as used."""
+    return songs.follow_order(_random_order(exclude), _recent())
+
+
+def finale_song(lead: float, after: float, exclude: set[str], look: int = 6) -> tuple[Path, float] | None:
+    """(song, its drop time) for the play of the montage: among the first `look` songs of the rotation (fresh_order,
+    the montage's own songs excluded) that have a drop fitting songs.finale_drop, the one with the strongest drop
+    (its punch breaking ties); marked as used. None when no song has one."""
+    from .record import FFMPEG_EXE
+    best, seen = None, 0
+    for name in fresh_order(exclude):
+        info = songs.analyze(FFMPEG_EXE, MUSIC_DIR / name) if FFMPEG_EXE.exists() else None
+        got = songs.finale_drop(info, lead, after) if info else None
+        if got:
+            seen += 1
+            score = got[1] + 0.3 * float(info.get("punch", 0.5))
+            if best is None or score > best[0]:
+                best = (score, name, got[0])
+            if seen >= look:
+                break
+    if best is None:
+        return None
+    _note_used(best[1])
+    return MUSIC_DIR / best[1], best[2]
 
 
 def note_used(name: str) -> None:

@@ -496,6 +496,34 @@ def random_candidates(order: list[str], recent: list[str], keep: int = 4) -> lis
     return ([x for x in order if x not in skip] or order)[:keep]
 
 
+def finale_drop(info: dict, lead: float, after: float) -> tuple[float, float] | None:
+    """(song time, strength) of the drop the play of the montage's last kill lands on: the strongest one with at
+    least `lead` seconds of song before it (the build-up under the card and the replay) and `after` seconds after
+    it (the rest of the replay and the end card); None when no drop fits. Pure function; unit-tested."""
+    dur = float(info.get("duration") or 0)
+    fits = [(s, -d, d) for d, s in zip(info.get("drops") or [], info.get("strengths") or [])
+            if d >= lead and d + after <= dur + 0.5]
+    return (max(fits)[2], max(fits)[0]) if fits else None
+
+
+def follow_order(order: list[str], recent: list[str], keep: int = 4, rnd=None) -> list[str]:
+    """The songs to follow a montage's first song with, in order: the ones outside the half heard most recently,
+    each one picked at random among the best `keep` left of `order` (ranked, see rank_for_random), as the first song
+    is; then the recently heard ones, the longest-unheard first. Without the randomness the same hardest-hitting
+    songs took the second slot montage after montage. Pure function given `rnd`; unit-tested."""
+    import random as _random
+    rnd = rnd or _random
+    n = len(order) // 2
+    skip = set(recent[-n:]) if n else set()
+    fresh, out = [x for x in order if x not in skip], []
+    while fresh:
+        x = rnd.choice(fresh[:keep])
+        out.append(x)
+        fresh.remove(x)
+    when = {name: k for k, name in enumerate(recent)}
+    return out + sorted((x for x in order if x in skip), key=lambda x: when[x])
+
+
 def rank_for_random(names: list[str], punches: dict[str, float], recent: list[str]) -> list[str]:
     """The songs (all allowed in random picks) in the order to use them when none is chosen: the hardest-hitting
     first, a song heard recently pushed back (0.7 of punch for the one heard last, half that for the one before,

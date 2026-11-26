@@ -313,6 +313,18 @@ def test_montage_music_lays_the_casters_over_the_song():
     assert "amix=inputs=3" in gv and "adelay=20000" in gv and v.count("-i") == 3
 
 
+def test_follow_order_rotates_the_strong_songs():
+    import random
+    order = [f"s{i}" for i in range(8)]                       # best first
+    recent = ["s5", "s0", "s1", "s2"]                         # the 4 most recent: last in the order, oldest first
+    for seed in range(20):
+        got = songs.follow_order(order, recent, rnd=random.Random(seed))
+        assert sorted(got) == sorted(order) and got[-4:] == ["s5", "s0", "s1", "s2"]
+    seconds = {songs.follow_order(order, [], rnd=random.Random(seed))[0] for seed in range(50)}
+    assert seconds == {"s0", "s1", "s2", "s3"}                # not always the hardest-hitting one
+    assert songs.follow_order([], []) == []
+
+
 def test_random_candidates_skips_the_recently_heard_half():
     order = [f"s{i}" for i in range(8)]                       # best first
     recent = ["s5", "s0", "s1", "s2"]                         # s2 heard last

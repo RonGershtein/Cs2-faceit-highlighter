@@ -42,6 +42,7 @@ DEFAULTS: dict = {
     "montage_transition": "mixed",  # between montage plays: "mixed" (whip, zoom, flash in turn), "whip", "zoom", "flash", "none"
     "montage_beat_cuts": True, # end every montage play on a beat of the song (its tail cut a little)
     "montage_outro": True,
+    "montage_potm": True,      # replay the best play of the montage (highlights.potm_score) before the end card
     "montage_lineup": True,    # the end card shows the squad: avatars, nicknames and kills of the players in the montage     # end montages with the end card: GG, the team name and the stats of the plays
     "montage_casters": "off",  # caster lines in a multi-match montage: "off", "few" (the big plays), "half" or "all" of the
                                # plays; a one-match montage with the casters ticked uses it too ("few" when it is "off")
@@ -73,6 +74,7 @@ DEFAULTS: dict = {
     "cine_skip_waits": True,   # a long wait is not fast-forwarded in full: a warp in and out of it, the middle cut
     "cine_ramp": True,         # ease in and out of slow motion instead of a hard cut
     "cine_impact": True,       # zoom punch + flash on each kill
+    "cine_slow_fx": True,      # each slow-motion kill gets 1-3 of: motion trails, push-in, bloom, RGB split (random)
     "cine_look": True,         # vignette + colour grade
     "cine_grade": "teal_orange",  # the colour grade: "teal_orange", "dark" (cinematic 3D LUTs) or "classic"
     "cine_fade": True,         # fade in/out at the clip edges

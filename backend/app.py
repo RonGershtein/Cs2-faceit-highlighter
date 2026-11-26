@@ -78,6 +78,7 @@ class ConfigIn(BaseModel):
     montage_slow: str | None = None
     montage_swoop: bool | None = None
     montage_outro: bool | None = None
+    montage_potm: bool | None = None
     montage_transition: str | None = None
     montage_casters: str | None = None
     cine_grade: str | None = None
@@ -85,7 +86,7 @@ class ConfigIn(BaseModel):
 
 
 CONFIG_KEYS = ("my_steamid", "cs2_path", "watch_folder", "export_folder", "tick_step", "watch_interval", "share_email",
-               "record_encoder", "montage_slow", "montage_swoop", "montage_outro", "montage_transition", "cine_grade",
+               "record_encoder", "montage_slow", "montage_swoop", "montage_outro", "montage_potm", "montage_transition", "cine_grade",
                "cine_look", "montage_casters")
 CHOICES = {"montage_slow": ("song", "all", "none"), "montage_transition": ("mixed", "whip", "zoom", "flash", "none"),
            "montage_casters": ("off", "few", "half", "all"),
