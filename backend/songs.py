@@ -496,16 +496,6 @@ def random_candidates(order: list[str], recent: list[str], keep: int = 4) -> lis
     return ([x for x in order if x not in skip] or order)[:keep]
 
 
-def finale_drop(info: dict, lead: float, after: float) -> tuple[float, float] | None:
-    """(song time, strength) of the drop the play of the montage's last kill lands on: the strongest one with at
-    least `lead` seconds of song before it (the build-up under the card and the replay) and `after` seconds after
-    it (the rest of the replay and the end card); None when no drop fits. Pure function; unit-tested."""
-    dur = float(info.get("duration") or 0)
-    fits = [(s, -d, d) for d, s in zip(info.get("drops") or [], info.get("strengths") or [])
-            if d >= lead and d + after <= dur + 0.5]
-    return (max(fits)[2], max(fits)[0]) if fits else None
-
-
 def follow_order(order: list[str], recent: list[str], keep: int = 4, rnd=None) -> list[str]:
     """The songs to follow a montage's first song with, in order: the ones outside the half heard most recently,
     each one picked at random among the best `keep` left of `order` (ranked, see rank_for_random), as the first song

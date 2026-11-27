@@ -2021,11 +2021,11 @@ POTM_SECONDS = 3.0
 
 
 def make_potm_card(ffmpeg: Path, ffprobe: Path, piece: Path, at: float, dst: Path, player: str, label: str,
-                   crf: int = 20) -> float:
+                   crf: int = 20, seconds: float = POTM_SECONDS) -> float:
     """Render the card in front of the play of the montage (the player, PLAY OF THE MONTAGE, what the play was),
     animated as the intro card over a frame of the replay; its length, 0 when it failed."""
     return _make_card(ffmpeg, ffprobe, piece, at, dst, {"big": (player or "?").upper(), "line": "PLAY OF THE MONTAGE",
-                                                        "small": label}, crf, POTM_SECONDS, "intro")
+                                                        "small": label}, crf, seconds, "intro")
 
 
 LINEUP_MAX = 8
@@ -2175,28 +2175,6 @@ def fresh_order(exclude: set[str] | None = None) -> list[str]:
     with (songs.follow_order: the strong songs not heard lately, picked at random, then the recent ones). Random:
     compute it once per montage and pass it along. Nothing is marked as used."""
     return songs.follow_order(_random_order(exclude), _recent())
-
-
-def finale_song(lead: float, after: float, exclude: set[str], look: int = 6) -> tuple[Path, float] | None:
-    """(song, its drop time) for the play of the montage: among the first `look` songs of the rotation (fresh_order,
-    the montage's own songs excluded) that have a drop fitting songs.finale_drop, the one with the strongest drop
-    (its punch breaking ties); marked as used. None when no song has one."""
-    from .record import FFMPEG_EXE
-    best, seen = None, 0
-    for name in fresh_order(exclude):
-        info = songs.analyze(FFMPEG_EXE, MUSIC_DIR / name) if FFMPEG_EXE.exists() else None
-        got = songs.finale_drop(info, lead, after) if info else None
-        if got:
-            seen += 1
-            score = got[1] + 0.3 * float(info.get("punch", 0.5))
-            if best is None or score > best[0]:
-                best = (score, name, got[0])
-            if seen >= look:
-                break
-    if best is None:
-        return None
-    _note_used(best[1])
-    return MUSIC_DIR / best[1], best[2]
 
 
 def note_used(name: str) -> None:

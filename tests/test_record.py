@@ -1044,24 +1044,16 @@ def test_fail_args_freezes_the_end_with_a_scratch():
             f.unlink(missing_ok=True)
 
 
-def test_play_of_the_montage_drop_lands_on_its_last_kill():
-    from backend import record, songs
-    x = 3.0
-    pieces = [("a", 10.0, 70.0), ("a", 90.0, 150.0), ("b", 0.0, 80.0)]
-
-    def length(ps):
-        return sum(b - a for _, a, b in ps) - x * (len(ps) - 1)
-    for t_end in (20.0, 59.0, 60.5, 100.0, 140.0):
-        cut = record.cut_bed(pieces, t_end, x)
-        assert abs(length(cut) - t_end) < 1e-9 and all(b - a > x for _, a, b in cut[1:])
-    assert record.cut_bed(pieces, 20.0, x) == [("a", 10.0, 30.0)]
-    # the finale song fades in over the bed's last 3 s: its drop at 75 s lands on the kill at 130 s
-    t_end, kill, drop = 100.0, 130.0, 75.0
-    a = record.finale_start(drop, kill, t_end, x)
-    assert a >= 0 and (t_end - x) + (drop - a) == kill
-    info = {"duration": 200.0, "drops": [20.0, 60.0, 90.0, 190.0], "strengths": [1.0, 0.7, 0.9, 1.0]}
-    assert songs.finale_drop(info, 40.0, 20.0) == (90.0, 0.9)     # 20 s too early, 190 s too late to finish on
-    assert songs.finale_drop(info, 195.0, 0.0) is None
+def test_play_of_the_montage_lands_on_a_drop_without_a_song_change():
+    from backend import record
+    bed = [("a", 10.0, 70.0), ("a", 90.0, 150.0), ("b", 0.0, 80.0)]
+    of = {"a": [(12.0, 0.5), (40.0, 1.0), (91.0, 0.9), (120.0, 0.7)], "b": [(1.0, 1.0), (50.0, 0.8)]}
+    # the first piece from its start; a later piece's first 3 s are its crossfade (91 s is drowned); "b" starts at 114
+    assert record.bed_times(bed, of) == [(2.0, 0.5), (30.0, 1.0), (87.0, 0.7), (164.0, 0.8)]
+    # the card stretches (2.5-5.5 s) to put the replay's kill (6 s in) on the strongest drop it can reach
+    assert record.finale_card([(30.0, 1.0), (31.0, 0.7), (60.0, 1.0)], 20.0, 6.0) == (4.0, 30.0, 1.0)
+    assert record.finale_card([(29.0, 0.65), (30.5, 0.65)], 20.0, 6.0) == (3.0, 29.0, 0.65)   # a tie: nearest 3.5 s
+    assert record.finale_card([(40.0, 1.0), (28.0, 0.5)], 20.0, 6.0) is None                 # out of reach / too weak
 
 
 def test_montage_keeps_the_music_on_slow_motion_kills():
@@ -1072,3 +1064,25 @@ def test_montage_keeps_the_music_on_slow_motion_kills():
     a = montage_music_args(Path("ff"), Path("v.mp4"), Path("s.mp3"), Path("o.mp4"), 60, 0, 0.7, duck_shots=True, quiet=[9.5])
     g = a[a.index("-filter_complex") + 1]
     assert r"[gk]volume='1-min(1\,between(t\,7.000\,11.100))'" in g and "[m0][gkq]sidechaincompress" in g
+
+
+def test_play_of_the_montage_jump_within_the_same_song():
+    from backend import record
+    bed = [("a", 10.0, 70.0), ("a", 90.0, 200.0)]
+    info = {"duration": 220.0, "drops": [30.0, 100.0, 150.0], "strengths": [1.0, 0.9, 1.0]}
+    assert record.song_at(bed, 20.0) == ("a", 30.0) and record.song_at(bed, 60.0) == ("a", 93.0)   # 57-60: crossfade
+    got = record.jump_in_song(bed, 80.0, 105.0, info, 20.0)
+    # crossfading at 78.5-81.5 into the same song (at 111.5 s there), 26.5 s before its drop at 150: forward, strongest
+    assert got[:2] == [("a", 10.0, 70.0), ("a", 90.0, 114.5)] and got[2] == ("a", 123.5, 220.0)
+    assert record.bed_times(got, {"a": [(150.0, 1.0)]})[-1] == (105.0, 1.0)
+    assert record.jump_in_song(bed, 80.0, 105.0, {**info, "strengths": [0.3, 0.3, 0.3]}, 20.0) is None
+    # a weaker drop ahead beats a stronger one already heard
+    back = {**info, "strengths": [1.0, 0.9, 0.7]}
+    assert record.jump_in_song(bed, 80.0, 105.0, back, 20.0)[2][1] == 123.5
+
+
+def test_one_song_from_the_last_play_to_the_replays_drop():
+    from backend import record
+    bed = [("a", 0.0, 60.0), ("a", 80.0, 120.0), ("b", 0.0, 100.0)]    # "b" fades in at 94-97
+    assert record.one_song(bed, 10.0, 90.0) and record.one_song(bed, 98.0, 150.0)
+    assert not record.one_song(bed, 90.0, 120.0)
