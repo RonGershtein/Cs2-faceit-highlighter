@@ -14,6 +14,8 @@ Drop a FACEIT (or Valve MM) CS2 demo into a local web app and get:
   and a **player card** with your friend's photo
 - **Squad montages**: pick any matches and get your squad's 3K+ plays in one cinematic video with one song, recorded in a single CS2
   session; and a **monthly / yearly recap** of everything you recorded
+- a **strat caller**: a Discord bot that learns how your squad plays from your demos, then calls the buy and a strat
+  by voice in every freezetime ("Force buy. Default. Two long, one mid, one cat, one tunnels")
 
 Everything runs on your PC. Nothing is uploaded anywhere.
 
@@ -254,6 +256,60 @@ something is recording or rendering. Clips and montages are deleted in the Highl
 
 Restart the app after editing the file by hand.
 
+### Strat caller (Discord bot)
+A bot in your Discord voice channel. In every freezetime of your FACEIT match it says the buy and a strat, and posts
+the details in a text channel:
+
+> **Full buy. A split. Three cat, two long.**
+
+It names places, not players, so whoever spawns closest takes the spot. All five players are always placed.
+
+**What it decides**
+- **The buy**, the way pros do: full buy when the team can afford it, anti-eco when the enemy is broke, a force right
+  after a lost pistol round (in the squad's demos 4/11 forces won round 2 against 2/35 ecos), on the last round of a
+  half and on the enemy's match point, otherwise an eco or a double eco. A team that won the last round rebuys full
+  on little money, because it keeps its rifles. A lost T round with the bomb planted pays more, and the bot counts it.
+- **The strat**, from `strat_caller/playbook.json`: the house default most of the time (70% until it has 30 rounds of
+  results), plus the 3 alternatives with the best record so far.
+
+**Setup (once)**
+1. Create a bot at [discord.com/developers](https://discord.com/developers/applications) and put its token, your
+   FACEIT API key and your demo folders in `data/strat_caller/secrets.toml` (this file never leaves your PC).
+2. Invite the bot to your server with the invite link from the developer portal (scopes `bot` and
+   `applications.commands`).
+3. Open the **Strat caller** tab and drop your FACEIT demos there. Keep the FACEIT file names: the match id in them
+   pairs each call with its round. The Squad tab must list your teammates.
+
+**Every match**
+1. **Start bot** in the Strat caller tab. The first start writes a game-state file into CS2's `cfg` folder; restart
+   CS2 once after that.
+2. In Discord, join a voice channel and type `/join` in a text channel.
+3. Play. The bot posts "CS2 connected" in the first round, then calls every freezetime.
+4. After the match, save the demo in your Downloads folder. The bot finds it, pairs every call with the round result
+   and posts how many rounds its calls won.
+
+Commands: `/eco` `/force` `/full` (override the next buy), `/skip` (another strat), `/again`, `/off` `/on`,
+`/stats de_dust2`, `/join_demo <match id>`.
+
+**How it gets better with more demos**
+- **Your roles and spots.** Each time you drop demos, the bot re-reads all of them. It learns who opens rounds, who
+  trades, who throws utility and who holds the AWP, where each player stands 20 seconds into the round, and how each
+  map usually goes. The tab shows what it learned.
+- **Which strats win for you.** Every call is saved. When the match demo arrives, each call gets its round's result,
+  and the strat's win/loss record on that map, side and buy type is updated. The strat choice draws from those
+  records (Thompson sampling), so strats that win for you get called more, and an untried strat still gets its
+  turn. A strat that keeps losing (under 30% after 15 rounds of one buy type) is offered for removal with a button;
+  nothing is removed on its own.
+- The money rules were measured once on the squad's demos and don't change by themselves.
+
+**Limits**
+- In a live match CS2 only shows your own money, so the bot estimates the other four from the round results.
+- Overtime is not called.
+- FACEIT's API cannot download demos, so you save the demo yourself after the match.
+
+The voice is Microsoft's free online voice (via `edge-tts`); calls are prepared when the bot starts and kept in
+`data/strat_caller/tts/`.
+
 ## Troubleshooting
 
 - **The page says "API.… is not a function" or looks broken after an update**: hard refresh with `Ctrl+F5`.
@@ -268,6 +324,10 @@ Restart the app after editing the file by hand.
 - **Setup failed**: the launcher offers to open `data\setup.log`; usually it is the internet connection. Run the exe again to retry.
 - **"This folder is on a network path"**: the repo lives in WSL or on a share. Clone or copy it to a Windows folder such as `C:\cs2-highlighter` and start it from there.
 - **The exe does nothing or is blocked**: run `scripts\start.bat` instead; its console window shows the error.
+- **Strat caller: `/join` shows nothing**: the bot is not running. Press **Start bot** in the Strat caller tab, then
+  refresh Discord (`Ctrl+R`).
+- **Strat caller: no "CS2 connected" message**: CS2 was open before the bot's first start. Restart CS2.
+- **Strat caller: a demo I dropped is not learned**: it was dropped in the Matches tab. Drop it in the Strat caller tab.
 - **Something else is off**: run `scripts\cs2w doctor` (or `make doctor`); it lists what is missing and how to fix it.
 
 ## Safety

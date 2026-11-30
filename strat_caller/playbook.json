@@ -1,0 +1,5216 @@
+{
+  "version": 1,
+  "generated": "2026-11-28",
+  "notes": "Seed playbook for the CS2 freezetime strat caller. Slots, not names. See PLAYBOOK.md.",
+  "slots": {
+    "entry": {
+      "critical": true,
+      "desc": "first in, opens the site"
+    },
+    "trade": {
+      "critical": true,
+      "desc": "glued to entry, takes the refrag"
+    },
+    "util": {
+      "critical": true,
+      "desc": "throws the entry utility chain"
+    },
+    "lurk": {
+      "critical": false,
+      "desc": "opposite side, eats rotations"
+    },
+    "awp": {
+      "critical": false,
+      "desc": "picks and area denial"
+    },
+    "anchor": {
+      "critical": true,
+      "desc": "CT only — holds a site"
+    },
+    "rotate": {
+      "critical": false,
+      "desc": "CT only — floats between sites"
+    }
+  },
+  "families": {
+    "default": {
+      "side": "T",
+      "desc": "spread, gather info, stay flexible"
+    },
+    "default_then_push": {
+      "side": "T",
+      "desc": "default, then commit on a clock trigger"
+    },
+    "execute": {
+      "side": "T",
+      "desc": "full utility commitment to one site"
+    },
+    "split": {
+      "side": "T",
+      "desc": "one site, two directions, needs area control"
+    },
+    "rush": {
+      "side": "T",
+      "desc": "fast, minimal utility, tempo"
+    },
+    "fake": {
+      "side": "T",
+      "desc": "noise + util one site, hit the other"
+    },
+    "eco_stack": {
+      "side": "T",
+      "desc": "five close together on one point, steal rifles"
+    },
+    "anti_eco": {
+      "side": "T",
+      "desc": "spread, keep distance, no corners"
+    },
+    "setup": {
+      "side": "CT",
+      "desc": "baseline defensive spread"
+    },
+    "aggro": {
+      "side": "CT",
+      "desc": "timed early area steal"
+    },
+    "stack": {
+      "side": "CT",
+      "desc": "extra body one site, thin the other"
+    },
+    "anti_rush": {
+      "side": "CT",
+      "desc": "utility ready on chokes, no early peeks"
+    }
+  },
+  "round_types": [
+    "pistol",
+    "eco",
+    "force",
+    "anti_eco",
+    "full"
+  ],
+  "random_policies": {
+    "absorb": "Run the strat as if the random is not there. Give them one short chat instruction. If they follow it, bonus.",
+    "bait": "Count the random's forward tendency as the fake. The four go the other way."
+  },
+  "selector": {
+    "algorithm": "thompson",
+    "max_alternatives": 3,
+    "prior": {
+      "alpha": 1,
+      "beta": 1
+    },
+    "min_rounds_before_trust": 6,
+    "max_consecutive_same_strat": 2,
+    "family_quota_per_half": {
+      "rush": 2,
+      "fake": 3,
+      "aggro": 2
+    },
+    "round_type_fallback": {
+      "force": [
+        "force",
+        "eco",
+        "full"
+      ],
+      "eco": [
+        "eco",
+        "force"
+      ],
+      "anti_eco": [
+        "anti_eco",
+        "full"
+      ],
+      "pistol": [
+        "pistol"
+      ],
+      "full": [
+        "full",
+        "force"
+      ]
+    },
+    "house_default_floor": {
+      "desc": "On full/force rounds, if the map+side has a house_default, give it a minimum selection share until it has this many rounds of data. A default only pays off once it is automatic.",
+      "min_share": 0.7,
+      "until_rounds": 30
+    }
+  },
+  "strats": [
+    {
+      "id": "mirage_t_default_mid",
+      "map": "de_mirage",
+      "side": "T",
+      "family": "default",
+      "round_types": [
+        "full"
+      ],
+      "name": "Mid default",
+      "call": "דיפולט. שולטים מיד קודם. שניים short, אחד connector, אחד palace, אחד apps.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "window smoke, then short"
+        },
+        {
+          "slot": "entry",
+          "pos": "short"
+        },
+        {
+          "slot": "trade",
+          "pos": "connector"
+        },
+        {
+          "slot": "awp",
+          "pos": "palace",
+          "posture": "safe"
+        },
+        {
+          "slot": "lurk",
+          "pos": "apps"
+        }
+      ],
+      "utility": [
+        "smoke window",
+        "flash over short"
+      ],
+      "inspired_by": "MOUZ / general modern meta",
+      "call_full": "דיפולט. שולטים מיד קודם. שניים short, אחד connector, אחד palace, אחד apps. לא מתחייבים לסייט, מחכים למידע.",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "mirage_t_default_then_push_a",
+      "map": "de_mirage",
+      "side": "T",
+      "family": "default_then_push",
+      "round_types": [
+        "full"
+      ],
+      "name": "Default into late A",
+      "call": "דיפולט רגיל, ואז בשלושים שניות נכנסים A יחד מ-palace ו-short. אל תתחייבו לפני הטריגר.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "window smoke, then jungle smoke on exec"
+        },
+        {
+          "slot": "entry",
+          "pos": "palace"
+        },
+        {
+          "slot": "trade",
+          "pos": "palace"
+        },
+        {
+          "slot": "awp",
+          "pos": "short",
+          "posture": "safe"
+        },
+        {
+          "slot": "lurk",
+          "pos": "apps, holds for rotation"
+        }
+      ],
+      "trigger": "clock <= 30s",
+      "utility": [
+        "smoke window",
+        "smoke jungle",
+        "smoke CT",
+        "flash palace"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "mirage_t_exec_a",
+      "map": "de_mirage",
+      "side": "T",
+      "family": "execute",
+      "round_types": [
+        "full"
+      ],
+      "name": "A execute",
+      "call": "A exec. סמוק jungle, סמוק CT, מולי על dice. entry מ-palace, trade מיד אחריו. אחד שומר connector מהגב.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "jungle + CT smoke from T ramp"
+        },
+        {
+          "slot": "entry",
+          "pos": "palace"
+        },
+        {
+          "slot": "trade",
+          "pos": "palace, right behind"
+        },
+        {
+          "slot": "awp",
+          "pos": "ramp, holds CT after plant"
+        },
+        {
+          "slot": "lurk",
+          "pos": "connector, watches flank"
+        }
+      ],
+      "utility": [
+        "smoke jungle",
+        "smoke CT",
+        "molly dice",
+        "flash palace"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "mirage_t_exec_b",
+      "map": "de_mirage",
+      "side": "T",
+      "family": "execute",
+      "round_types": [
+        "full"
+      ],
+      "name": "B execute through apps",
+      "call": "B exec דרך apps. סמוק market, סמוק CT, מולי בניצ'. שלושה apps, אחד short שומר שה-connector לא יורד.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "market + CT smoke"
+        },
+        {
+          "slot": "entry",
+          "pos": "apps"
+        },
+        {
+          "slot": "trade",
+          "pos": "apps"
+        },
+        {
+          "slot": "lurk",
+          "pos": "short, denies connector"
+        },
+        {
+          "slot": "awp",
+          "pos": "apps last, post-plant"
+        }
+      ],
+      "utility": [
+        "smoke market",
+        "smoke CT",
+        "molly bench",
+        "flash apps"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "awp"
+    },
+    {
+      "id": "mirage_t_split_a",
+      "map": "de_mirage",
+      "side": "T",
+      "family": "split",
+      "round_types": [
+        "full"
+      ],
+      "name": "A split, short + palace",
+      "call": "A split. קודם מיד. אחרי שיש short, שניים נכנסים מ-connector ושניים מ-palace, בו זמנית.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "window smoke, then jungle"
+        },
+        {
+          "slot": "entry",
+          "pos": "connector side"
+        },
+        {
+          "slot": "trade",
+          "pos": "connector side"
+        },
+        {
+          "slot": "awp",
+          "pos": "palace side"
+        },
+        {
+          "slot": "lurk",
+          "pos": "palace side"
+        }
+      ],
+      "prereq": "mid control",
+      "utility": [
+        "smoke window",
+        "smoke jungle",
+        "flash connector",
+        "flash palace"
+      ],
+      "inspired_by": "Spirit — fast split push",
+      "call_full": "A split. קודם מיד. אחרי שיש short, שניים נכנסים מ-connector ושניים מ-palace, בו זמנית. סופרים שלוש אחרי הסמוק.",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "mirage_t_fake_b_to_a",
+      "map": "de_mirage",
+      "side": "T",
+      "family": "fake",
+      "round_types": [
+        "full"
+      ],
+      "name": "Fake B, hit A",
+      "call": "פייק B. שניים ל-apps, עושים רעש, זורקים סמוק market ומולי. סופרים עשר שניות, ואז כולם A מ-palace.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "apps — market smoke, molly, noise"
+        },
+        {
+          "slot": "lurk",
+          "pos": "apps — stays, catches the rotate"
+        },
+        {
+          "slot": "entry",
+          "pos": "palace"
+        },
+        {
+          "slot": "trade",
+          "pos": "palace"
+        },
+        {
+          "slot": "awp",
+          "pos": "ramp"
+        }
+      ],
+      "fake_duration_s": 12,
+      "utility": [
+        "smoke market",
+        "molly bench",
+        "flash palace on real hit"
+      ],
+      "inspired_by": "general",
+      "call_full": "פייק B. שניים ל-apps, עושים רעש, זורקים סמוק market ומולי. סופרים עשר שניות, ואז כולם A מ-palace. אחד נשאר apps לתפוס רוטציה.",
+      "guest_slot": "awp"
+    },
+    {
+      "id": "mirage_t_fake_a_to_b",
+      "map": "de_mirage",
+      "side": "T",
+      "family": "fake",
+      "round_types": [
+        "full"
+      ],
+      "name": "Fake A, hit B",
+      "call": "פייק A. סמוק jungle ו-CT מ-ramp, רעש ב-palace. אחרי עשר שניות שלושה רצים apps ל-B. אחד נשאר palace.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "ramp — jungle + CT smoke"
+        },
+        {
+          "slot": "lurk",
+          "pos": "palace — stays"
+        },
+        {
+          "slot": "entry",
+          "pos": "apps"
+        },
+        {
+          "slot": "trade",
+          "pos": "apps"
+        },
+        {
+          "slot": "awp",
+          "pos": "apps"
+        }
+      ],
+      "fake_duration_s": 11,
+      "utility": [
+        "smoke jungle",
+        "smoke CT",
+        "smoke market on real hit"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "awp"
+    },
+    {
+      "id": "mirage_t_rush_short",
+      "map": "de_mirage",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "full",
+        "anti_eco"
+      ],
+      "name": "Short rush",
+      "call": "רץ short. מינימום כלים, פלאש אחד מעל ואנחנו בפנים. לא עוצרים במיד, ממשיכים ל-A דרך connector.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "short, first"
+        },
+        {
+          "slot": "trade",
+          "pos": "short"
+        },
+        {
+          "slot": "util",
+          "pos": "flash over short"
+        },
+        {
+          "slot": "awp",
+          "pos": "behind, connector"
+        },
+        {
+          "slot": "lurk",
+          "pos": "last, holds mid"
+        }
+      ],
+      "utility": [
+        "flash over short"
+      ],
+      "inspired_by": "FURIA — tempo",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "mirage_t_pistol_a_short",
+      "map": "de_mirage",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "pistol"
+      ],
+      "name": "Pistol A via short",
+      "call": "פיסטול. A דרך short. שניים short, שניים ramp, אחד connector. אחד קונה kevlar, השאר פלאשים.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "short"
+        },
+        {
+          "slot": "trade",
+          "pos": "short"
+        },
+        {
+          "slot": "util",
+          "pos": "ramp, flashes"
+        },
+        {
+          "slot": "lurk",
+          "pos": "ramp"
+        },
+        {
+          "slot": "awp",
+          "pos": "connector, info"
+        }
+      ],
+      "utility": [
+        "2x flash",
+        "1 smoke jungle if affordable"
+      ],
+      "inspired_by": "general",
+      "call_full": "פיסטול. A דרך short. שניים short, שניים ramp, אחד connector. אחד קונה kevlar, השאר פלאשים. יחד, לא בטיפות.",
+      "guest_slot": "awp"
+    },
+    {
+      "id": "mirage_t_eco_b_stack",
+      "map": "de_mirage",
+      "side": "T",
+      "family": "eco_stack",
+      "round_types": [
+        "eco"
+      ],
+      "name": "Eco five B apps",
+      "call": "אקו. חמישה apps, צמודים, לא מתפזרים. המטרה שני רובים, לא הראונד. מי שמקבל רובה לא מתאבד.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "apps"
+        },
+        {
+          "slot": "trade",
+          "pos": "apps"
+        },
+        {
+          "slot": "util",
+          "pos": "apps"
+        },
+        {
+          "slot": "lurk",
+          "pos": "apps"
+        },
+        {
+          "slot": "awp",
+          "pos": "apps"
+        }
+      ],
+      "utility": [],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "mirage_t_force_b",
+      "map": "de_mirage",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "force"
+      ],
+      "name": "Force B apps",
+      "call": "פורס. apps, כולם. אין מה לחסוך, הראונד הבא full בכל מקרה. קונים אחד smoke ל-market ונכנסים מהר.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "apps"
+        },
+        {
+          "slot": "trade",
+          "pos": "apps"
+        },
+        {
+          "slot": "util",
+          "pos": "market smoke"
+        },
+        {
+          "slot": "lurk",
+          "pos": "short, denies connector"
+        },
+        {
+          "slot": "awp",
+          "pos": "apps"
+        }
+      ],
+      "utility": [
+        "smoke market"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "awp"
+    },
+    {
+      "id": "mirage_t_anti_eco",
+      "map": "de_mirage",
+      "side": "T",
+      "family": "anti_eco",
+      "round_types": [
+        "anti_eco"
+      ],
+      "name": "Anti-eco spread mid",
+      "call": "הם על אקו. אל תתפזרו לפינות ואל תרוצו. חמישה מיד, שומרים מרחק, הם באים עם deagle. פלאש לפני כל פינה.",
+      "slots": [
+        {
+          "slot": "awp",
+          "pos": "mid, long angle"
+        },
+        {
+          "slot": "entry",
+          "pos": "short, slow"
+        },
+        {
+          "slot": "trade",
+          "pos": "short"
+        },
+        {
+          "slot": "util",
+          "pos": "ramp"
+        },
+        {
+          "slot": "lurk",
+          "pos": "apps, watches"
+        }
+      ],
+      "utility": [
+        "flashes before every corner"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "mirage_ct_setup_212",
+      "map": "de_mirage",
+      "side": "CT",
+      "family": "setup",
+      "round_types": [
+        "full",
+        "force",
+        "eco"
+      ],
+      "name": "2-1-2 standard",
+      "call": "2-1-2. שניים A, אחד window, שניים B. שומרים מולוטוב ל-ramp ול-palace. אין פיקים מוקדמים.",
+      "slots": [
+        {
+          "slot": "anchor",
+          "pos": "A site / triple"
+        },
+        {
+          "slot": "awp",
+          "pos": "window or stairs",
+          "posture": "safe"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B site / bench"
+        },
+        {
+          "slot": "rotate",
+          "pos": "B apps side"
+        },
+        {
+          "slot": "rotate",
+          "pos": "A ramp side"
+        }
+      ],
+      "utility": [
+        "molly ramp",
+        "molly palace",
+        "smoke for delay"
+      ],
+      "inspired_by": "standard pro default",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "mirage_ct_aggro_mid",
+      "map": "de_mirage",
+      "side": "CT",
+      "family": "aggro",
+      "round_types": [
+        "full"
+      ],
+      "name": "Mid aggression",
+      "call": "לוקחים מיד. שניים יוצאים connector ו-short בהתחלה, פלאש ראשון. אם לא רואים כלום — חוזרים מיד, לא נתקעים.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "connector push"
+        },
+        {
+          "slot": "trade",
+          "pos": "short"
+        },
+        {
+          "slot": "awp",
+          "pos": "window, covers laterally",
+          "posture": "aggressive",
+          "cover_for": "entry"
+        },
+        {
+          "slot": "anchor",
+          "pos": "A"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B"
+        }
+      ],
+      "max_per_half": 2,
+      "utility": [
+        "flash over short"
+      ],
+      "inspired_by": "Spirit — aggressive position with lateral AWP cover",
+      "guest_slot": "trade"
+    },
+    {
+      "id": "mirage_ct_stack_b",
+      "map": "de_mirage",
+      "side": "CT",
+      "family": "stack",
+      "round_types": [
+        "full",
+        "force",
+        "eco"
+      ],
+      "name": "Stack B",
+      "call": "סטאק B. שלושה B, אחד window, אחד A לבד עם מולוטוב. הם פתחו apps שלוש פעמים ברצף.",
+      "slots": [
+        {
+          "slot": "anchor",
+          "pos": "B site"
+        },
+        {
+          "slot": "rotate",
+          "pos": "B bench"
+        },
+        {
+          "slot": "rotate",
+          "pos": "B market"
+        },
+        {
+          "slot": "awp",
+          "pos": "window"
+        },
+        {
+          "slot": "anchor",
+          "pos": "A alone, molly ready"
+        }
+      ],
+      "trigger": "enemy hit B in >=60% of last 5 rounds",
+      "utility": [
+        "molly ramp",
+        "molly apps"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "mirage_ct_stack_a",
+      "map": "de_mirage",
+      "side": "CT",
+      "family": "stack",
+      "round_types": [
+        "full",
+        "force",
+        "eco"
+      ],
+      "name": "Stack A",
+      "call": "סטאק A. שלושה A, אחד short, אחד B עם מולוטוב וסמוק לעיכוב. אם זה B — תעכב ואנחנו באים.",
+      "slots": [
+        {
+          "slot": "anchor",
+          "pos": "A site"
+        },
+        {
+          "slot": "rotate",
+          "pos": "A ramp"
+        },
+        {
+          "slot": "awp",
+          "pos": "A stairs"
+        },
+        {
+          "slot": "rotate",
+          "pos": "short"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B alone, delay only"
+        }
+      ],
+      "trigger": "enemy hit A in >=60% of last 5 rounds",
+      "utility": [
+        "molly apps",
+        "smoke B for delay"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "mirage_ct_anti_rush",
+      "map": "de_mirage",
+      "side": "CT",
+      "family": "anti_rush",
+      "round_types": [
+        "anti_eco",
+        "pistol"
+      ],
+      "name": "Anti-rush",
+      "call": "הם על אקו או פיסטול. מולוטובים מוכנים על ramp ועל apps, אין פיקים. שומרים מרחק, הם צריכים להתקרב.",
+      "slots": [
+        {
+          "slot": "anchor",
+          "pos": "A, deep"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B, deep"
+        },
+        {
+          "slot": "rotate",
+          "pos": "A ramp molly"
+        },
+        {
+          "slot": "rotate",
+          "pos": "apps molly"
+        },
+        {
+          "slot": "awp",
+          "pos": "window, long angle"
+        }
+      ],
+      "utility": [
+        "molly ramp",
+        "molly apps",
+        "flashes"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "inferno_t_default_banana",
+      "map": "de_inferno",
+      "side": "T",
+      "family": "default",
+      "round_types": [
+        "full"
+      ],
+      "name": "Banana default",
+      "call": "דיפולט. שניים banana, לוקחים שליטה עם מולוטוב ו-HE, לא dry peek. אחד apps, אחד mid, אחד second mid.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "banana"
+        },
+        {
+          "slot": "trade",
+          "pos": "banana"
+        },
+        {
+          "slot": "util",
+          "pos": "banana utility chain"
+        },
+        {
+          "slot": "lurk",
+          "pos": "apps"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid / second mid",
+          "posture": "safe"
+        }
+      ],
+      "utility": [
+        "molly banana car",
+        "HE banana",
+        "flash over"
+      ],
+      "inspired_by": "general — the first 20s of an Inferno round are a utility exchange",
+      "call_full": "דיפולט. שניים banana, לוקחים שליטה עם מולוטוב ו-HE, לא dry peek. אחד apps, אחד mid, אחד second mid. מחכים שהם יזרקו.",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "inferno_t_default_then_push_b",
+      "map": "de_inferno",
+      "side": "T",
+      "family": "default_then_push",
+      "round_types": [
+        "full"
+      ],
+      "name": "Banana control into late B",
+      "call": "שליטה ב-banana קודם, בלי להיכנס. מכריחים אותם לזרוק. בשלושים שניות נכנסים B עם סמוק CT ומולי coffins.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "banana chain, then CT smoke"
+        },
+        {
+          "slot": "entry",
+          "pos": "banana, enters on trigger"
+        },
+        {
+          "slot": "trade",
+          "pos": "banana"
+        },
+        {
+          "slot": "lurk",
+          "pos": "apps, holds for rotate"
+        },
+        {
+          "slot": "awp",
+          "pos": "banana back, post-plant"
+        }
+      ],
+      "trigger": "clock <= 30s",
+      "utility": [
+        "molly banana",
+        "smoke CT",
+        "molly coffins",
+        "molly dark",
+        "flash over sandbags"
+      ],
+      "inspired_by": "general — patience beats executes on a CT-sided map",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "inferno_t_exec_b",
+      "map": "de_inferno",
+      "side": "T",
+      "family": "execute",
+      "round_types": [
+        "full"
+      ],
+      "name": "B execute after banana",
+      "call": "B exec. סמוק CT, מולי על dark ועל coffins, פלאש מעל sandbags, ונכנסים יחד.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "CT smoke + coffins molly"
+        },
+        {
+          "slot": "entry",
+          "pos": "banana into site"
+        },
+        {
+          "slot": "trade",
+          "pos": "right behind entry"
+        },
+        {
+          "slot": "awp",
+          "pos": "banana, holds CT post-plant"
+        },
+        {
+          "slot": "lurk",
+          "pos": "apps, flank watch"
+        }
+      ],
+      "utility": [
+        "smoke CT",
+        "molly dark",
+        "molly coffins",
+        "flash over sandbags"
+      ],
+      "inspired_by": "general",
+      "call_full": "B exec. סמוק CT, מולי על dark ועל coffins, פלאש מעל sandbags, ונכנסים יחד. זה checklist — לא נכנסים לפני שהכל נחת.",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "inferno_t_exec_a_apps",
+      "map": "de_inferno",
+      "side": "T",
+      "family": "execute",
+      "round_types": [
+        "full"
+      ],
+      "name": "A execute through apps + arch",
+      "call": "A דרך apps. סמוק CT וסמוק short, מולי על pit. שניים נופלים מה-balcony, שניים מ-arch. סופרים יחד.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "arch — CT + short smoke"
+        },
+        {
+          "slot": "entry",
+          "pos": "apps balcony drop"
+        },
+        {
+          "slot": "trade",
+          "pos": "apps"
+        },
+        {
+          "slot": "awp",
+          "pos": "arch side"
+        },
+        {
+          "slot": "lurk",
+          "pos": "banana, fakes pressure"
+        }
+      ],
+      "utility": [
+        "smoke CT",
+        "smoke short",
+        "molly pit",
+        "molly library",
+        "flash apps"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "inferno_t_split_a",
+      "map": "de_inferno",
+      "side": "T",
+      "family": "split",
+      "round_types": [
+        "full"
+      ],
+      "name": "A split, apps + mid",
+      "call": "A split. שניים apps, שניים mid דרך arch. צריך second mid קודם. נכנסים בו זמנית, לא אחד אחרי השני.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "mid — CT smoke, short smoke"
+        },
+        {
+          "slot": "entry",
+          "pos": "apps"
+        },
+        {
+          "slot": "trade",
+          "pos": "apps"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid"
+        },
+        {
+          "slot": "lurk",
+          "pos": "banana"
+        }
+      ],
+      "prereq": "second mid control",
+      "utility": [
+        "smoke CT",
+        "smoke short",
+        "flash both sides"
+      ],
+      "inspired_by": "Spirit",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "inferno_t_fake_b_to_a",
+      "map": "de_inferno",
+      "side": "T",
+      "family": "fake",
+      "round_types": [
+        "full"
+      ],
+      "name": "Fake B, hit A",
+      "call": "פייק B. שניים banana, כל הכלים, רעש אמיתי. אחרי שתים עשרה שניות השאר A דרך apps. אחד נשאר banana.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "banana — full util, noise"
+        },
+        {
+          "slot": "lurk",
+          "pos": "banana — stays for rotate"
+        },
+        {
+          "slot": "entry",
+          "pos": "apps"
+        },
+        {
+          "slot": "trade",
+          "pos": "apps"
+        },
+        {
+          "slot": "awp",
+          "pos": "arch"
+        }
+      ],
+      "fake_duration_s": 12,
+      "utility": [
+        "molly banana",
+        "smoke CT fake",
+        "flash apps on real hit"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "awp"
+    },
+    {
+      "id": "inferno_t_fake_a_to_b",
+      "map": "de_inferno",
+      "side": "T",
+      "family": "fake",
+      "round_types": [
+        "full"
+      ],
+      "name": "Fake A, hit B",
+      "call": "פייק A. כלים על apps ו-arch, רעש ב-balcony. מתגלגלים חזרה ל-banana ונכנסים B. אחד נשאר apps.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "apps — smokes + noise"
+        },
+        {
+          "slot": "lurk",
+          "pos": "apps — stays"
+        },
+        {
+          "slot": "entry",
+          "pos": "banana"
+        },
+        {
+          "slot": "trade",
+          "pos": "banana"
+        },
+        {
+          "slot": "awp",
+          "pos": "banana back"
+        }
+      ],
+      "fake_duration_s": 13,
+      "utility": [
+        "smoke short",
+        "flash apps",
+        "smoke CT on real hit"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "awp"
+    },
+    {
+      "id": "inferno_t_rush_banana",
+      "map": "de_inferno",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "full",
+        "anti_eco"
+      ],
+      "name": "Banana rush",
+      "call": "רץ banana. פלאש אחד מעל ולא עוצרים. הם מחכים שניקח שליטה לאט — לא הפעם.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "banana first"
+        },
+        {
+          "slot": "trade",
+          "pos": "banana"
+        },
+        {
+          "slot": "util",
+          "pos": "flash over"
+        },
+        {
+          "slot": "awp",
+          "pos": "behind"
+        },
+        {
+          "slot": "lurk",
+          "pos": "last"
+        }
+      ],
+      "utility": [
+        "flash over banana"
+      ],
+      "inspired_by": "FURIA",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "inferno_t_pistol_b",
+      "map": "de_inferno",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "pistol"
+      ],
+      "name": "Pistol B",
+      "call": "פיסטול B. ארבעה banana מהר, אחד apps למידע. פלאש מעל, ונכנסים. אחד kevlar.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "banana"
+        },
+        {
+          "slot": "trade",
+          "pos": "banana"
+        },
+        {
+          "slot": "util",
+          "pos": "banana, flashes"
+        },
+        {
+          "slot": "awp",
+          "pos": "banana"
+        },
+        {
+          "slot": "lurk",
+          "pos": "apps, info"
+        }
+      ],
+      "utility": [
+        "2x flash",
+        "1 molly if affordable"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "inferno_t_eco_banana",
+      "map": "de_inferno",
+      "side": "T",
+      "family": "eco_stack",
+      "round_types": [
+        "eco"
+      ],
+      "name": "Eco five banana",
+      "call": "אקו. חמישה banana, צמודים, מהר. שני רובים וסיימנו. אל תתפזרו ל-apps.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "banana"
+        },
+        {
+          "slot": "trade",
+          "pos": "banana"
+        },
+        {
+          "slot": "util",
+          "pos": "banana"
+        },
+        {
+          "slot": "lurk",
+          "pos": "banana"
+        },
+        {
+          "slot": "awp",
+          "pos": "banana"
+        }
+      ],
+      "utility": [],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "inferno_t_force_b",
+      "map": "de_inferno",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "force"
+      ],
+      "name": "Force B",
+      "call": "פורס B. קונים מולוטוב אחד ל-car ונכנסים banana מהר. לא SG, אין כסף לזה.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "banana"
+        },
+        {
+          "slot": "trade",
+          "pos": "banana"
+        },
+        {
+          "slot": "util",
+          "pos": "molly car"
+        },
+        {
+          "slot": "awp",
+          "pos": "banana"
+        },
+        {
+          "slot": "lurk",
+          "pos": "apps"
+        }
+      ],
+      "utility": [
+        "molly car"
+      ],
+      "notes": "SG-553 is not worth buying below ~$4750",
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "inferno_ct_setup",
+      "map": "de_inferno",
+      "side": "CT",
+      "family": "setup",
+      "round_types": [
+        "full",
+        "force",
+        "eco"
+      ],
+      "name": "Standard CT",
+      "call": "סטנדרט. שניים banana עם מולוטובים, אחד mid arch, שניים A — אחד pit אחד balcony.",
+      "slots": [
+        {
+          "slot": "anchor",
+          "pos": "B site / banana"
+        },
+        {
+          "slot": "rotate",
+          "pos": "banana support, molly"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid arch",
+          "posture": "safe"
+        },
+        {
+          "slot": "anchor",
+          "pos": "A pit"
+        },
+        {
+          "slot": "rotate",
+          "pos": "A balcony"
+        }
+      ],
+      "utility": [
+        "5x flash",
+        "2x molly standard"
+      ],
+      "notes": "AWP on banana is risky — hold it from mid arch instead",
+      "inspired_by": "general",
+      "call_full": "סטנדרט. שניים banana עם מולוטובים, אחד mid arch, שניים A — אחד pit אחד balcony. AWP מה-arch, לא על banana.",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "inferno_ct_aggro_banana",
+      "map": "de_inferno",
+      "side": "CT",
+      "family": "aggro",
+      "round_types": [
+        "full"
+      ],
+      "name": "Banana aggression",
+      "call": "לוקחים banana בכוח. מולוטוב מוקדם על ה-tuck, פלאש, ושניים יוצאים. אם ניקח — אחד מספיק שם והשאר סטאק A.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "banana push"
+        },
+        {
+          "slot": "trade",
+          "pos": "banana, covers",
+          "cover_for": "entry"
+        },
+        {
+          "slot": "awp",
+          "pos": "arch, lateral cover"
+        },
+        {
+          "slot": "anchor",
+          "pos": "A pit"
+        },
+        {
+          "slot": "rotate",
+          "pos": "A"
+        }
+      ],
+      "max_per_half": 2,
+      "utility": [
+        "molly banana tuck",
+        "flash over"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "inferno_ct_stack_b",
+      "map": "de_inferno",
+      "side": "CT",
+      "family": "stack",
+      "round_types": [
+        "full",
+        "force",
+        "eco"
+      ],
+      "name": "Stack B",
+      "call": "סטאק B. שלושה שם, אחד mid, אחד A עם סמוק ומולוטוב לעיכוב בלבד. אל תמות ב-A, תעכב.",
+      "slots": [
+        {
+          "slot": "anchor",
+          "pos": "B site"
+        },
+        {
+          "slot": "rotate",
+          "pos": "banana"
+        },
+        {
+          "slot": "rotate",
+          "pos": "B back"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid"
+        },
+        {
+          "slot": "anchor",
+          "pos": "A, delay only"
+        }
+      ],
+      "utility": [
+        "molly banana",
+        "smoke A short"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "inferno_ct_anti_rush",
+      "map": "de_inferno",
+      "side": "CT",
+      "family": "anti_rush",
+      "round_types": [
+        "anti_eco",
+        "pistol"
+      ],
+      "name": "Anti-rush",
+      "call": "אקו שלהם. מולוטוב מוכן על banana ועל apps, אין יציאות. עומדים עמוק, פלאש לפני כל פינה.",
+      "slots": [
+        {
+          "slot": "anchor",
+          "pos": "B deep"
+        },
+        {
+          "slot": "rotate",
+          "pos": "banana molly"
+        },
+        {
+          "slot": "anchor",
+          "pos": "A pit"
+        },
+        {
+          "slot": "rotate",
+          "pos": "apps molly"
+        },
+        {
+          "slot": "awp",
+          "pos": "arch"
+        }
+      ],
+      "utility": [
+        "molly banana",
+        "molly apps"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "nuke_t_default_outside",
+      "map": "de_nuke",
+      "side": "T",
+      "family": "default",
+      "round_types": [
+        "full"
+      ],
+      "name": "Outside default",
+      "call": "דיפולט. שניים yard, אחד lobby, אחד squeaky, אחד ramp. Outside זה המיד של המאפ — בלי זה אין ראונד.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "yard"
+        },
+        {
+          "slot": "util",
+          "pos": "yard, smokes heaven"
+        },
+        {
+          "slot": "trade",
+          "pos": "lobby"
+        },
+        {
+          "slot": "lurk",
+          "pos": "squeaky"
+        },
+        {
+          "slot": "awp",
+          "pos": "ramp",
+          "posture": "safe"
+        }
+      ],
+      "utility": [
+        "smoke heaven",
+        "smoke hut",
+        "molly ramp"
+      ],
+      "inspired_by": "MOUZ — AWP stays safe for the retake, not the early pick",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "nuke_t_default_then_push_a",
+      "map": "de_nuke",
+      "side": "T",
+      "family": "default_then_push",
+      "round_types": [
+        "full"
+      ],
+      "name": "Outside into late A",
+      "call": "לוקחים outside לאט, בלי להיכנס. בשלושים שניות A מ-squeaky ו-hut יחד. סמוק heaven ראשון.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "yard — heaven smoke"
+        },
+        {
+          "slot": "entry",
+          "pos": "squeaky"
+        },
+        {
+          "slot": "trade",
+          "pos": "squeaky"
+        },
+        {
+          "slot": "awp",
+          "pos": "yard, holds"
+        },
+        {
+          "slot": "lurk",
+          "pos": "lobby, flank"
+        }
+      ],
+      "trigger": "clock <= 30s",
+      "utility": [
+        "smoke heaven",
+        "smoke hut",
+        "flash A"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "nuke_t_exec_a",
+      "map": "de_nuke",
+      "side": "T",
+      "family": "execute",
+      "round_types": [
+        "full"
+      ],
+      "name": "A execute",
+      "call": "A exec. סמוק heaven, מולי על mini, פלאשים פנימה. שניים squeaky, שניים hut, אחד שומר ramp מהגב.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "heaven smoke + mini molly"
+        },
+        {
+          "slot": "entry",
+          "pos": "squeaky"
+        },
+        {
+          "slot": "trade",
+          "pos": "squeaky"
+        },
+        {
+          "slot": "awp",
+          "pos": "hut"
+        },
+        {
+          "slot": "lurk",
+          "pos": "ramp, flank watch"
+        }
+      ],
+      "utility": [
+        "smoke heaven",
+        "molly mini",
+        "2x flash"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "nuke_t_exec_b_vents",
+      "map": "de_nuke",
+      "side": "T",
+      "family": "execute",
+      "round_types": [
+        "full"
+      ],
+      "name": "B through vents",
+      "call": "B דרך vents. שניים vents, שניים מחזיקים outside שלא ירוטטו. סמוק על ramp, מולי בחדר.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "vents, flashes"
+        },
+        {
+          "slot": "entry",
+          "pos": "vents first"
+        },
+        {
+          "slot": "trade",
+          "pos": "vents"
+        },
+        {
+          "slot": "awp",
+          "pos": "yard, denies rotation"
+        },
+        {
+          "slot": "lurk",
+          "pos": "yard"
+        }
+      ],
+      "utility": [
+        "smoke ramp",
+        "molly B",
+        "flash vents"
+      ],
+      "inspired_by": "general",
+      "call_full": "B דרך vents. שניים vents, שניים מחזיקים outside שלא ירוטטו. סמוק על ramp, מולי בחדר. נכנסים ביחד עם הפלאש.",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "nuke_t_split_a",
+      "map": "de_nuke",
+      "side": "T",
+      "family": "split",
+      "round_types": [
+        "full"
+      ],
+      "name": "A split, squeaky + ramp",
+      "call": "A split. שניים squeaky, שניים ramp, בו זמנית. צריך outside קודם. סמוק heaven ברגע שסופרים.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "heaven smoke"
+        },
+        {
+          "slot": "entry",
+          "pos": "ramp"
+        },
+        {
+          "slot": "trade",
+          "pos": "ramp"
+        },
+        {
+          "slot": "awp",
+          "pos": "squeaky"
+        },
+        {
+          "slot": "lurk",
+          "pos": "squeaky"
+        }
+      ],
+      "prereq": "outside control",
+      "utility": [
+        "smoke heaven",
+        "molly mini",
+        "flash both"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "nuke_t_fake_a_to_b",
+      "map": "de_nuke",
+      "side": "T",
+      "family": "fake",
+      "round_types": [
+        "full"
+      ],
+      "name": "Fake A, hit B vents",
+      "call": "פייק A. כלים על heaven ורעש ב-squeaky. אחרי שתים עשרה שניות שניים נופלים vents ל-B.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "A — heaven smoke, noise"
+        },
+        {
+          "slot": "lurk",
+          "pos": "A — stays, catches rotate"
+        },
+        {
+          "slot": "entry",
+          "pos": "vents"
+        },
+        {
+          "slot": "trade",
+          "pos": "vents"
+        },
+        {
+          "slot": "awp",
+          "pos": "yard"
+        }
+      ],
+      "fake_duration_s": 12,
+      "utility": [
+        "smoke heaven",
+        "flash A",
+        "molly B on real hit"
+      ],
+      "inspired_by": "general",
+      "call_full": "פייק A. כלים על heaven ורעש ב-squeaky. אחרי שתים עשרה שניות שניים נופלים vents ל-B. הרוטציה שלהם איטית דרך הנטים.",
+      "guest_slot": "awp"
+    },
+    {
+      "id": "nuke_t_fake_b_to_a",
+      "map": "de_nuke",
+      "side": "T",
+      "family": "fake",
+      "round_types": [
+        "full"
+      ],
+      "name": "Fake B, hit A",
+      "call": "פייק B. רעש ב-vents ומולוטוב למטה. השאר יוצאים outside ונכנסים A. אחד נשאר vents.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "vents — molly, noise"
+        },
+        {
+          "slot": "lurk",
+          "pos": "vents — stays"
+        },
+        {
+          "slot": "entry",
+          "pos": "squeaky"
+        },
+        {
+          "slot": "trade",
+          "pos": "squeaky"
+        },
+        {
+          "slot": "awp",
+          "pos": "yard"
+        }
+      ],
+      "fake_duration_s": 11,
+      "utility": [
+        "molly B",
+        "smoke heaven on real hit"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "awp"
+    },
+    {
+      "id": "nuke_t_rush_a_lobby",
+      "map": "de_nuke",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "full",
+        "anti_eco"
+      ],
+      "name": "Lobby rush A",
+      "call": "רץ A דרך lobby. מינימום כלים, פלאש אחד. הם לא מצפים לקצב הזה על nuke.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "lobby"
+        },
+        {
+          "slot": "trade",
+          "pos": "lobby"
+        },
+        {
+          "slot": "util",
+          "pos": "flash"
+        },
+        {
+          "slot": "awp",
+          "pos": "behind"
+        },
+        {
+          "slot": "lurk",
+          "pos": "yard"
+        }
+      ],
+      "utility": [
+        "flash A"
+      ],
+      "inspired_by": "FURIA",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "nuke_t_pistol_a",
+      "map": "de_nuke",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "pistol"
+      ],
+      "name": "Pistol A",
+      "call": "פיסטול A מהר דרך squeaky ו-hut. אחד kevlar, שאר פלאשים. nuke CT-sided — אל תתנו להם להתארגן.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "squeaky"
+        },
+        {
+          "slot": "trade",
+          "pos": "squeaky"
+        },
+        {
+          "slot": "util",
+          "pos": "hut, flashes"
+        },
+        {
+          "slot": "awp",
+          "pos": "hut"
+        },
+        {
+          "slot": "lurk",
+          "pos": "yard, info"
+        }
+      ],
+      "utility": [
+        "2x flash",
+        "smoke heaven if affordable"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "nuke_t_eco_a",
+      "map": "de_nuke",
+      "side": "T",
+      "family": "eco_stack",
+      "round_types": [
+        "eco"
+      ],
+      "name": "Eco five A",
+      "call": "אקו. חמישה A מהר, צמודים. שני רובים. nuke קשה באקו — אל תתבזבזו בנפרד.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "squeaky"
+        },
+        {
+          "slot": "trade",
+          "pos": "squeaky"
+        },
+        {
+          "slot": "util",
+          "pos": "squeaky"
+        },
+        {
+          "slot": "lurk",
+          "pos": "squeaky"
+        },
+        {
+          "slot": "awp",
+          "pos": "squeaky"
+        }
+      ],
+      "utility": [],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "nuke_ct_setup",
+      "map": "de_nuke",
+      "side": "CT",
+      "family": "setup",
+      "round_types": [
+        "full",
+        "force",
+        "eco"
+      ],
+      "name": "Standard CT",
+      "call": "סטנדרט. אחד ramp, אחד garage, שניים A — heaven ו-site, אחד B. AWP ב-yard בעמדה בטוחה, לא בקו הראשון.",
+      "slots": [
+        {
+          "slot": "awp",
+          "pos": "yard, safe — alive for retake",
+          "posture": "safe"
+        },
+        {
+          "slot": "anchor",
+          "pos": "A site"
+        },
+        {
+          "slot": "rotate",
+          "pos": "heaven"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B site"
+        },
+        {
+          "slot": "rotate",
+          "pos": "ramp / garage"
+        }
+      ],
+      "utility": [
+        "molly ramp",
+        "smoke yard",
+        "flashes"
+      ],
+      "notes": "Keep a body in yard even without the AWP there",
+      "inspired_by": "MOUZ — Nuke CT system",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "nuke_ct_aggro_yard",
+      "map": "de_nuke",
+      "side": "CT",
+      "family": "aggro",
+      "round_types": [
+        "full"
+      ],
+      "name": "Yard aggression",
+      "call": "לוקחים yard. שניים יוצאים מוקדם עם פלאש, ה-AWP מכסה לרוחב. אם ניקח — הם צריכים vents וזה איטי.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "yard push"
+        },
+        {
+          "slot": "trade",
+          "pos": "yard",
+          "cover_for": "entry"
+        },
+        {
+          "slot": "awp",
+          "pos": "yard back, lateral cover",
+          "posture": "aggressive"
+        },
+        {
+          "slot": "anchor",
+          "pos": "A"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B"
+        }
+      ],
+      "max_per_half": 2,
+      "utility": [
+        "flash yard",
+        "smoke"
+      ],
+      "inspired_by": "Spirit pattern",
+      "guest_slot": "trade"
+    },
+    {
+      "id": "nuke_ct_stack_a",
+      "map": "de_nuke",
+      "side": "CT",
+      "family": "stack",
+      "round_types": [
+        "full",
+        "force",
+        "eco"
+      ],
+      "name": "Stack A",
+      "call": "סטאק A. שלושה למעלה, אחד yard, אחד B לבד עם מולוטוב על vents. הנטים מרוטטים מהר, לא פאניקה.",
+      "slots": [
+        {
+          "slot": "anchor",
+          "pos": "A site"
+        },
+        {
+          "slot": "rotate",
+          "pos": "heaven"
+        },
+        {
+          "slot": "rotate",
+          "pos": "A back"
+        },
+        {
+          "slot": "awp",
+          "pos": "yard"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B alone, vents molly"
+        }
+      ],
+      "utility": [
+        "molly vents",
+        "molly ramp"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "nuke_ct_anti_rush",
+      "map": "de_nuke",
+      "side": "CT",
+      "family": "anti_rush",
+      "round_types": [
+        "anti_eco",
+        "pistol"
+      ],
+      "name": "Anti-rush",
+      "call": "אקו שלהם. מולוטובים על ramp ועל squeaky, כולם עמוק. nuke הכי טוב מול אקו — אל תזרקו את זה בפיק.",
+      "slots": [
+        {
+          "slot": "anchor",
+          "pos": "A deep"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B deep"
+        },
+        {
+          "slot": "rotate",
+          "pos": "ramp molly"
+        },
+        {
+          "slot": "rotate",
+          "pos": "heaven"
+        },
+        {
+          "slot": "awp",
+          "pos": "yard"
+        }
+      ],
+      "utility": [
+        "molly ramp",
+        "molly squeaky"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "cache_t_default_mid",
+      "map": "de_cache",
+      "side": "T",
+      "family": "default",
+      "round_types": [
+        "full"
+      ],
+      "name": "Mid default via garage",
+      "call": "דיפולט. שניים garage פנימה — אחד מתחת ל-boost, אחד שמאלה לוקח vent. אחד A main, אחד squeaky, אחד B halls.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "garage — smoke Z, flash over mid"
+        },
+        {
+          "slot": "entry",
+          "pos": "garage, under boost"
+        },
+        {
+          "slot": "trade",
+          "pos": "garage, takes vent"
+        },
+        {
+          "slot": "awp",
+          "pos": "A main",
+          "posture": "safe"
+        },
+        {
+          "slot": "lurk",
+          "pos": "B halls"
+        }
+      ],
+      "utility": [
+        "smoke Z",
+        "molly sandbags",
+        "flash over mid"
+      ],
+      "inspired_by": "general — whoever wins mid usually wins the round on Cache",
+      "call_full": "דיפולט. שניים garage פנימה — אחד מתחת ל-boost, אחד שמאלה לוקח vent. אחד A main, אחד squeaky, אחד B halls. מיד זה כל המאפ.",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "cache_t_split_b_vents",
+      "map": "de_cache",
+      "side": "T",
+      "family": "split",
+      "round_types": [
+        "full"
+      ],
+      "name": "B split through vents",
+      "call": "B split. שניים B main, שלושה מ-mid דרך vent ל-checkers. צריך vent קודם. זה הסטרט הכי חזק במאפ.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "mid — smoke, vent molly"
+        },
+        {
+          "slot": "entry",
+          "pos": "vents into checkers"
+        },
+        {
+          "slot": "trade",
+          "pos": "vents"
+        },
+        {
+          "slot": "awp",
+          "pos": "B main"
+        },
+        {
+          "slot": "lurk",
+          "pos": "B main"
+        }
+      ],
+      "prereq": "mid + vent control",
+      "utility": [
+        "smoke mid",
+        "molly vent room",
+        "smoke highway",
+        "flash B"
+      ],
+      "inspired_by": "general — vent control opens the strongest split on Cache",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "cache_t_split_a_highway",
+      "map": "de_cache",
+      "side": "T",
+      "family": "split",
+      "round_types": [
+        "full"
+      ],
+      "name": "A split, main + highway",
+      "call": "A split. שניים A main, שניים מ-mid דרך highway. סמוק truck, סמוק connector, מולי על forklift. בו זמנית.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "truck + highway smoke"
+        },
+        {
+          "slot": "entry",
+          "pos": "A main"
+        },
+        {
+          "slot": "trade",
+          "pos": "A main"
+        },
+        {
+          "slot": "awp",
+          "pos": "highway"
+        },
+        {
+          "slot": "lurk",
+          "pos": "squeaky"
+        }
+      ],
+      "prereq": "mid control",
+      "utility": [
+        "smoke truck",
+        "smoke connector",
+        "molly forklift",
+        "flash A main"
+      ],
+      "notes": "Truck smoke cuts the mid-to-A rotation during the execute",
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "cache_t_exec_a",
+      "map": "de_cache",
+      "side": "T",
+      "family": "execute",
+      "round_types": [
+        "full"
+      ],
+      "name": "A execute",
+      "call": "A exec. סמוק CT box, סמוק heaven, סמוק truck, מולי forklift. פלאש מהתקרה פנימה. שניים main, אחד squeaky.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "CT box + heaven smoke"
+        },
+        {
+          "slot": "entry",
+          "pos": "A main"
+        },
+        {
+          "slot": "trade",
+          "pos": "A main"
+        },
+        {
+          "slot": "awp",
+          "pos": "squeaky"
+        },
+        {
+          "slot": "lurk",
+          "pos": "mid, flank watch"
+        }
+      ],
+      "utility": [
+        "smoke CT box",
+        "smoke heaven",
+        "smoke truck",
+        "molly forklift",
+        "ceiling flash"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "cache_t_exec_b",
+      "map": "de_cache",
+      "side": "T",
+      "family": "execute",
+      "round_types": [
+        "full"
+      ],
+      "name": "B execute late smokes",
+      "call": "B exec. סמוקים מאוחרים על heaven ו-hell, מולי בסייט. שלושה main, שניים מחזיקים mid שלא ירוטטו.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "late heaven + hell smoke"
+        },
+        {
+          "slot": "entry",
+          "pos": "B main"
+        },
+        {
+          "slot": "trade",
+          "pos": "B main"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid, denies rotation"
+        },
+        {
+          "slot": "lurk",
+          "pos": "mid"
+        }
+      ],
+      "utility": [
+        "smoke heaven",
+        "smoke hell",
+        "molly site",
+        "flash B"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "cache_t_fake_a_to_b",
+      "map": "de_cache",
+      "side": "T",
+      "family": "fake",
+      "round_types": [
+        "full"
+      ],
+      "name": "Fake A util, hit B",
+      "call": "פייק A. כל הכלים על A main — סמוקים ורעש. אחרי שתים עשרה שניות נכנסים B מ-main ומ-vent.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "A main — smokes, noise"
+        },
+        {
+          "slot": "lurk",
+          "pos": "A main — stays"
+        },
+        {
+          "slot": "entry",
+          "pos": "B main"
+        },
+        {
+          "slot": "trade",
+          "pos": "vents"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid"
+        }
+      ],
+      "fake_duration_s": 12,
+      "utility": [
+        "smoke truck",
+        "smoke highway",
+        "molly vent on real hit"
+      ],
+      "inspired_by": "general — fake util on A and count on the quick rotation",
+      "call_full": "פייק A. כל הכלים על A main — סמוקים ורעש. אחרי שתים עשרה שניות נכנסים B מ-main ומ-vent. הרוטציה שלהם עוברת דרך mid ואנחנו שם.",
+      "guest_slot": "awp"
+    },
+    {
+      "id": "cache_t_fake_b_to_a",
+      "map": "de_cache",
+      "side": "T",
+      "family": "fake",
+      "round_types": [
+        "full"
+      ],
+      "name": "Fake B, hit A",
+      "call": "פייק B. שניים B main, רעש וסמוק. אחרי עשר שניות השאר A דרך highway. אחד נשאר B.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "B main — smoke, noise"
+        },
+        {
+          "slot": "lurk",
+          "pos": "B main — stays"
+        },
+        {
+          "slot": "entry",
+          "pos": "highway"
+        },
+        {
+          "slot": "trade",
+          "pos": "highway"
+        },
+        {
+          "slot": "awp",
+          "pos": "A main"
+        }
+      ],
+      "fake_duration_s": 11,
+      "utility": [
+        "smoke B",
+        "smoke truck on real hit"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "awp"
+    },
+    {
+      "id": "cache_t_rush_b",
+      "map": "de_cache",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "full",
+        "anti_eco"
+      ],
+      "name": "B rush",
+      "call": "רץ B main. פלאש אחד ולא עוצרים. אין זמן לרוטציה דרך mid.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "B main"
+        },
+        {
+          "slot": "trade",
+          "pos": "B main"
+        },
+        {
+          "slot": "util",
+          "pos": "flash"
+        },
+        {
+          "slot": "awp",
+          "pos": "behind"
+        },
+        {
+          "slot": "lurk",
+          "pos": "mid"
+        }
+      ],
+      "utility": [
+        "flash B"
+      ],
+      "inspired_by": "FURIA",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "cache_t_pistol_a",
+      "map": "de_cache",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "pistol"
+      ],
+      "name": "Pistol A main",
+      "call": "פיסטול A. ארבעה main מהר, אחד squeaky. פלאשים, אחד kevlar. cache נוטה ל-T, תנצלו.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "A main"
+        },
+        {
+          "slot": "trade",
+          "pos": "A main"
+        },
+        {
+          "slot": "util",
+          "pos": "A main, flashes"
+        },
+        {
+          "slot": "awp",
+          "pos": "A main"
+        },
+        {
+          "slot": "lurk",
+          "pos": "squeaky"
+        }
+      ],
+      "utility": [
+        "2x flash"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "cache_t_eco_b",
+      "map": "de_cache",
+      "side": "T",
+      "family": "eco_stack",
+      "round_types": [
+        "eco"
+      ],
+      "name": "Eco five B",
+      "call": "אקו. חמישה B main צמודים. שני רובים ויוצאים.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "B main"
+        },
+        {
+          "slot": "trade",
+          "pos": "B main"
+        },
+        {
+          "slot": "util",
+          "pos": "B main"
+        },
+        {
+          "slot": "lurk",
+          "pos": "B main"
+        },
+        {
+          "slot": "awp",
+          "pos": "B main"
+        }
+      ],
+      "utility": [],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "cache_ct_setup",
+      "map": "de_cache",
+      "side": "CT",
+      "family": "setup",
+      "round_types": [
+        "full",
+        "force",
+        "eco"
+      ],
+      "name": "Standard CT",
+      "call": "סטנדרט. אחד white box, אחד forklift, אחד quad, שניים B.",
+      "slots": [
+        {
+          "slot": "awp",
+          "pos": "mid / white box",
+          "posture": "safe"
+        },
+        {
+          "slot": "anchor",
+          "pos": "A forklift"
+        },
+        {
+          "slot": "rotate",
+          "pos": "A quad"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B site / checkers"
+        },
+        {
+          "slot": "rotate",
+          "pos": "B heaven"
+        }
+      ],
+      "utility": [
+        "smoke T-ramp",
+        "smoke forklift area",
+        "mollies on vent"
+      ],
+      "notes": "CTs on Cache live or die by mid control",
+      "inspired_by": "general",
+      "call_full": "סטנדרט. אחד white box, אחד forklift, אחד quad, שניים B. סמוק T-ramp קודם כל — זה מוריד את האגרסיביות המוקדמת.",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "cache_ct_aggro_mid",
+      "map": "de_cache",
+      "side": "CT",
+      "family": "aggro",
+      "round_types": [
+        "full"
+      ],
+      "name": "Mid aggression",
+      "call": "לוקחים mid. אחד יוצא ל-boost עם פלאש, אחד מכסה מ-white. אם ניקח mid — ה-T חייב לבוא ישר דרך main.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "mid / boost"
+        },
+        {
+          "slot": "awp",
+          "pos": "white box cover",
+          "cover_for": "entry"
+        },
+        {
+          "slot": "anchor",
+          "pos": "A"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B"
+        },
+        {
+          "slot": "rotate",
+          "pos": "quad"
+        }
+      ],
+      "max_per_half": 2,
+      "utility": [
+        "mid pop flash",
+        "smoke"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "cache_ct_stack_b",
+      "map": "de_cache",
+      "side": "CT",
+      "family": "stack",
+      "round_types": [
+        "full",
+        "force",
+        "eco"
+      ],
+      "name": "Stack B",
+      "call": "סטאק B. שלושה B, אחד mid, אחד A עם מולוטוב. הם פותחים vent כל ראונד.",
+      "slots": [
+        {
+          "slot": "anchor",
+          "pos": "B site"
+        },
+        {
+          "slot": "rotate",
+          "pos": "checkers"
+        },
+        {
+          "slot": "rotate",
+          "pos": "B heaven"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid"
+        },
+        {
+          "slot": "anchor",
+          "pos": "A alone, molly"
+        }
+      ],
+      "utility": [
+        "molly vent",
+        "molly A main"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "cache_ct_anti_rush",
+      "map": "de_cache",
+      "side": "CT",
+      "family": "anti_rush",
+      "round_types": [
+        "anti_eco",
+        "pistol"
+      ],
+      "name": "Anti-rush",
+      "call": "אקו שלהם. מולוטובים על A main ועל B main, כולם עמוק, אין פיקים ב-mid.",
+      "slots": [
+        {
+          "slot": "anchor",
+          "pos": "A deep"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B deep"
+        },
+        {
+          "slot": "rotate",
+          "pos": "A main molly"
+        },
+        {
+          "slot": "rotate",
+          "pos": "B main molly"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid, long"
+        }
+      ],
+      "utility": [
+        "molly A main",
+        "molly B main"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "d2_t_default_mid",
+      "map": "de_dust2",
+      "side": "T",
+      "family": "default",
+      "round_types": [
+        "full"
+      ],
+      "name": "Mid/Long default",
+      "call": "דיפולט. שניים long עם לחץ, אחד cat, אחד mid doors, אחד tunnels. לא מתחייבים — לוקחים cat ומחליטים.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "mid — xbox smoke, cross smoke"
+        },
+        {
+          "slot": "entry",
+          "pos": "long"
+        },
+        {
+          "slot": "trade",
+          "pos": "long"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid doors",
+          "posture": "safe"
+        },
+        {
+          "slot": "lurk",
+          "pos": "tunnels"
+        }
+      ],
+      "utility": [
+        "smoke xbox",
+        "smoke cross",
+        "flash long"
+      ],
+      "inspired_by": "general — Long pressure + mid/cat control, someone on tunnels",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "d2_t_default_then_push_b",
+      "map": "de_dust2",
+      "side": "T",
+      "family": "default_then_push",
+      "round_types": [
+        "full"
+      ],
+      "name": "Default into late B",
+      "call": "דיפולט רגיל, לוקחים tunnels ו-cat. בשלושים שניות B — סמוק door, מולי בחפירה, נכנסים יחד.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "tunnels — B door smoke"
+        },
+        {
+          "slot": "entry",
+          "pos": "tunnels"
+        },
+        {
+          "slot": "trade",
+          "pos": "tunnels"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid, denies rotation"
+        },
+        {
+          "slot": "lurk",
+          "pos": "long, holds"
+        }
+      ],
+      "trigger": "clock <= 30s",
+      "utility": [
+        "smoke B door",
+        "molly back plat",
+        "flash B"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "d2_t_exec_a_long",
+      "map": "de_dust2",
+      "side": "T",
+      "family": "execute",
+      "round_types": [
+        "full"
+      ],
+      "name": "A execute via long",
+      "call": "A דרך long. סמוק על cross ועל A site, מולי על default. שניים long, אחד cat, השאר תומכים.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "cross + site smoke"
+        },
+        {
+          "slot": "entry",
+          "pos": "long doors"
+        },
+        {
+          "slot": "trade",
+          "pos": "long"
+        },
+        {
+          "slot": "awp",
+          "pos": "long corner"
+        },
+        {
+          "slot": "lurk",
+          "pos": "cat"
+        }
+      ],
+      "utility": [
+        "smoke cross",
+        "smoke A site",
+        "molly default",
+        "flash long"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "d2_t_exec_b",
+      "map": "de_dust2",
+      "side": "T",
+      "family": "execute",
+      "round_types": [
+        "full"
+      ],
+      "name": "B execute",
+      "call": "B exec. סמוק door, מולי על back plat ועל big box, פלאש פנימה. ארבעה tunnels, אחד מחזיק mid.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "B door smoke + mollies"
+        },
+        {
+          "slot": "entry",
+          "pos": "B tunnels"
+        },
+        {
+          "slot": "trade",
+          "pos": "B tunnels"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid, denies rotate"
+        },
+        {
+          "slot": "lurk",
+          "pos": "upper tunnels"
+        }
+      ],
+      "utility": [
+        "smoke B door",
+        "molly back plat",
+        "molly big box",
+        "flash B"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "d2_t_split_a",
+      "map": "de_dust2",
+      "side": "T",
+      "family": "split",
+      "round_types": [
+        "full"
+      ],
+      "name": "A split, long + cat",
+      "call": "A split. שניים long, שניים cat, בו זמנית. צריך mid קודם. סמוק cross ראשון.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "cross smoke, cat flash"
+        },
+        {
+          "slot": "entry",
+          "pos": "cat"
+        },
+        {
+          "slot": "trade",
+          "pos": "cat"
+        },
+        {
+          "slot": "awp",
+          "pos": "long"
+        },
+        {
+          "slot": "lurk",
+          "pos": "long"
+        }
+      ],
+      "prereq": "mid control",
+      "utility": [
+        "smoke cross",
+        "smoke A site",
+        "flash cat"
+      ],
+      "inspired_by": "Spirit",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "d2_t_fake_b_to_a",
+      "map": "de_dust2",
+      "side": "T",
+      "family": "fake",
+      "round_types": [
+        "full"
+      ],
+      "name": "Fake B, hit A",
+      "call": "פייק B. שניים tunnels, סמוק door ורעש. אחרי שתים עשרה שניות השאר A מ-long. אחד נשאר tunnels.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "tunnels — door smoke, noise"
+        },
+        {
+          "slot": "lurk",
+          "pos": "tunnels — stays"
+        },
+        {
+          "slot": "entry",
+          "pos": "long"
+        },
+        {
+          "slot": "trade",
+          "pos": "long"
+        },
+        {
+          "slot": "awp",
+          "pos": "long corner"
+        }
+      ],
+      "fake_duration_s": 12,
+      "utility": [
+        "smoke B door",
+        "smoke cross on real hit"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "awp"
+    },
+    {
+      "id": "d2_t_fake_a_to_b",
+      "map": "de_dust2",
+      "side": "T",
+      "family": "fake",
+      "round_types": [
+        "full"
+      ],
+      "name": "Fake A, hit B",
+      "call": "פייק A. סמוקים על long ורעש בדלתות. אחרי עשר שניות כולם B דרך tunnels. אחד נשאר long.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "long — smokes, noise"
+        },
+        {
+          "slot": "lurk",
+          "pos": "long — stays"
+        },
+        {
+          "slot": "entry",
+          "pos": "tunnels"
+        },
+        {
+          "slot": "trade",
+          "pos": "tunnels"
+        },
+        {
+          "slot": "awp",
+          "pos": "tunnels"
+        }
+      ],
+      "fake_duration_s": 11,
+      "utility": [
+        "smoke cross",
+        "smoke B door on real hit"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "awp"
+    },
+    {
+      "id": "d2_t_rush_b",
+      "map": "de_dust2",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "full",
+        "anti_eco"
+      ],
+      "name": "B rush",
+      "call": "רץ B. פלאש אחד מעל ולא עוצרים. ארבעה tunnels, אחד long שלא ירוטטו בשקט.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "tunnels"
+        },
+        {
+          "slot": "trade",
+          "pos": "tunnels"
+        },
+        {
+          "slot": "util",
+          "pos": "flash over"
+        },
+        {
+          "slot": "awp",
+          "pos": "tunnels"
+        },
+        {
+          "slot": "lurk",
+          "pos": "long"
+        }
+      ],
+      "utility": [
+        "flash B"
+      ],
+      "inspired_by": "FURIA",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "d2_t_pistol_b",
+      "map": "de_dust2",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "pistol"
+      ],
+      "name": "Pistol B",
+      "call": "פיסטול B. ארבעה tunnels מהר, אחד long למידע. פלאשים, אחד kevlar.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "tunnels"
+        },
+        {
+          "slot": "trade",
+          "pos": "tunnels"
+        },
+        {
+          "slot": "util",
+          "pos": "tunnels, flashes"
+        },
+        {
+          "slot": "awp",
+          "pos": "tunnels"
+        },
+        {
+          "slot": "lurk",
+          "pos": "long, info"
+        }
+      ],
+      "utility": [
+        "2x flash",
+        "smoke B door if affordable"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "d2_t_eco_b",
+      "map": "de_dust2",
+      "side": "T",
+      "family": "eco_stack",
+      "round_types": [
+        "eco"
+      ],
+      "name": "Eco five B",
+      "call": "אקו. חמישה tunnels, צמודים, מהר. שני רובים.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "tunnels"
+        },
+        {
+          "slot": "trade",
+          "pos": "tunnels"
+        },
+        {
+          "slot": "util",
+          "pos": "tunnels"
+        },
+        {
+          "slot": "lurk",
+          "pos": "tunnels"
+        },
+        {
+          "slot": "awp",
+          "pos": "tunnels"
+        }
+      ],
+      "utility": [],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "d2_ct_setup",
+      "map": "de_dust2",
+      "side": "CT",
+      "family": "setup",
+      "round_types": [
+        "full",
+        "force",
+        "eco"
+      ],
+      "name": "Standard CT",
+      "call": "סטנדרט. אחד long, אחד A site, AWP ב-mid doors, שניים B. אל תעמיסו צד אחד מוקדם.",
+      "slots": [
+        {
+          "slot": "awp",
+          "pos": "mid doors",
+          "posture": "safe"
+        },
+        {
+          "slot": "anchor",
+          "pos": "A site"
+        },
+        {
+          "slot": "rotate",
+          "pos": "long / pit"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B site"
+        },
+        {
+          "slot": "rotate",
+          "pos": "B doors / tunnels"
+        }
+      ],
+      "utility": [
+        "molly tunnels",
+        "smoke long",
+        "flashes"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "d2_ct_aggro_stairs",
+      "map": "de_dust2",
+      "side": "CT",
+      "family": "aggro",
+      "round_types": [
+        "full"
+      ],
+      "name": "Aggressive stairs with AWP cover",
+      "call": "אגרסיבי. אחד עולה stairs מוקדם, ה-AWP ב-mid מכסה אותו לרוחב. אם הוא מת והם ממשיכים — ה-AWP קוטף.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "stairs, aggressive"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid doors, lateral cover",
+          "posture": "aggressive",
+          "cover_for": "entry"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B, safe duo"
+        },
+        {
+          "slot": "rotate",
+          "pos": "B"
+        },
+        {
+          "slot": "anchor",
+          "pos": "A site"
+        }
+      ],
+      "max_per_half": 2,
+      "utility": [
+        "flash mid"
+      ],
+      "notes": "This is the Spirit pattern — the aggressive position only works because the AWP covers laterally",
+      "inspired_by": "Spirit — Dust II CT",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "d2_ct_stack_b",
+      "map": "de_dust2",
+      "side": "CT",
+      "family": "stack",
+      "round_types": [
+        "full",
+        "force",
+        "eco"
+      ],
+      "name": "Stack B",
+      "call": "סטאק B. שלושה B, אחד mid, אחד long עם סמוק לעיכוב. הם רצו tunnels שלוש פעמים.",
+      "slots": [
+        {
+          "slot": "anchor",
+          "pos": "B site"
+        },
+        {
+          "slot": "rotate",
+          "pos": "B doors"
+        },
+        {
+          "slot": "rotate",
+          "pos": "B back plat"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid"
+        },
+        {
+          "slot": "anchor",
+          "pos": "long, delay only"
+        }
+      ],
+      "utility": [
+        "molly tunnels",
+        "smoke long"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "d2_ct_anti_rush",
+      "map": "de_dust2",
+      "side": "CT",
+      "family": "anti_rush",
+      "round_types": [
+        "anti_eco",
+        "pistol"
+      ],
+      "name": "Anti-rush",
+      "call": "אקו שלהם. מולוטוב מוכן ב-tunnels, אחד ב-long. כולם עמוק, מרחק, בלי פינות.",
+      "slots": [
+        {
+          "slot": "anchor",
+          "pos": "A deep"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B deep"
+        },
+        {
+          "slot": "rotate",
+          "pos": "tunnels molly"
+        },
+        {
+          "slot": "rotate",
+          "pos": "long"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid, long angle"
+        }
+      ],
+      "utility": [
+        "molly tunnels",
+        "molly long"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "ancient_t_default_mid",
+      "map": "de_ancient",
+      "side": "T",
+      "family": "default",
+      "round_types": [
+        "full"
+      ],
+      "name": "Mid default with donut",
+      "call": "דיפולט. שניים mid, אחד donut — בלי donut אין mid. אחד cave, אחד A main. סמוק על sniper's nest קודם.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "mid — sniper's nest smoke, donut molly"
+        },
+        {
+          "slot": "entry",
+          "pos": "mid"
+        },
+        {
+          "slot": "trade",
+          "pos": "donut"
+        },
+        {
+          "slot": "awp",
+          "pos": "A main",
+          "posture": "safe"
+        },
+        {
+          "slot": "lurk",
+          "pos": "cave"
+        }
+      ],
+      "utility": [
+        "smoke sniper's nest",
+        "molly donut",
+        "flash over mid"
+      ],
+      "notes": "Mid control is not complete if donut is ignored",
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "ancient_t_split_a",
+      "map": "de_ancient",
+      "side": "T",
+      "family": "split",
+      "round_types": [
+        "full"
+      ],
+      "name": "Mid into A split",
+      "call": "A split מ-mid. שניים main, שניים donut, בו זמנית. סמוק temple, סמוק CT, מולי על default.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "temple + CT smoke"
+        },
+        {
+          "slot": "entry",
+          "pos": "A main"
+        },
+        {
+          "slot": "trade",
+          "pos": "A main"
+        },
+        {
+          "slot": "awp",
+          "pos": "donut"
+        },
+        {
+          "slot": "lurk",
+          "pos": "cave"
+        }
+      ],
+      "prereq": "mid control",
+      "utility": [
+        "smoke temple",
+        "smoke CT",
+        "molly default",
+        "flash long"
+      ],
+      "inspired_by": "general — T win condition 1: mid control into A split",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "ancient_t_cave_b",
+      "map": "de_ancient",
+      "side": "T",
+      "family": "execute",
+      "round_types": [
+        "full"
+      ],
+      "name": "Cave control into B",
+      "call": "B דרך cave. לוקחים cave קודם, אז סמוק על ramp ומולי בסייט. שלושה cave, שניים mid שלא ירוטטו.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "cave — ramp smoke"
+        },
+        {
+          "slot": "entry",
+          "pos": "cave"
+        },
+        {
+          "slot": "trade",
+          "pos": "cave"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid, denies rotate"
+        },
+        {
+          "slot": "lurk",
+          "pos": "mid"
+        }
+      ],
+      "utility": [
+        "smoke ramp",
+        "molly site",
+        "flash B"
+      ],
+      "inspired_by": "general — T win condition 2: cave control into B pressure",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "ancient_t_exec_a",
+      "map": "de_ancient",
+      "side": "T",
+      "family": "execute",
+      "round_types": [
+        "full"
+      ],
+      "name": "A execute via main",
+      "call": "A exec דרך main. סמוק temple לחסום את ה-AWP, סמוק CT, מולי על ninja ועל default. נכנסים יחד.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "temple + CT smoke"
+        },
+        {
+          "slot": "entry",
+          "pos": "A main"
+        },
+        {
+          "slot": "trade",
+          "pos": "A main"
+        },
+        {
+          "slot": "awp",
+          "pos": "main back"
+        },
+        {
+          "slot": "lurk",
+          "pos": "mid, flank"
+        }
+      ],
+      "utility": [
+        "smoke temple",
+        "smoke CT",
+        "molly ninja",
+        "molly default",
+        "flash long"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "ancient_t_fake_mid_to_b",
+      "map": "de_ancient",
+      "side": "T",
+      "family": "fake",
+      "round_types": [
+        "full"
+      ],
+      "name": "Mid fake into B",
+      "call": "פייק mid. כלים ורעש ב-mid ו-donut, נראה כמו A split. אחרי שתים עשרה שניות כולם cave ל-B. אחד נשאר mid.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "mid — smokes, noise"
+        },
+        {
+          "slot": "lurk",
+          "pos": "mid — stays"
+        },
+        {
+          "slot": "entry",
+          "pos": "cave"
+        },
+        {
+          "slot": "trade",
+          "pos": "cave"
+        },
+        {
+          "slot": "awp",
+          "pos": "cave"
+        }
+      ],
+      "fake_duration_s": 12,
+      "utility": [
+        "smoke sniper's nest",
+        "flash mid",
+        "smoke ramp on real hit"
+      ],
+      "inspired_by": "general — T win condition 4: mid fake into B",
+      "guest_slot": "awp"
+    },
+    {
+      "id": "ancient_t_fake_b_to_a",
+      "map": "de_ancient",
+      "side": "T",
+      "family": "fake",
+      "round_types": [
+        "full"
+      ],
+      "name": "Fake B, hit A",
+      "call": "פייק B. שניים cave עם כלים ורעש. אחרי עשר שניות השאר A מ-main ו-donut. אחד נשאר cave.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "cave — smoke, noise"
+        },
+        {
+          "slot": "lurk",
+          "pos": "cave — stays"
+        },
+        {
+          "slot": "entry",
+          "pos": "A main"
+        },
+        {
+          "slot": "trade",
+          "pos": "donut"
+        },
+        {
+          "slot": "awp",
+          "pos": "main"
+        }
+      ],
+      "fake_duration_s": 11,
+      "utility": [
+        "smoke ramp",
+        "smoke temple on real hit"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "awp"
+    },
+    {
+      "id": "ancient_t_rush_b",
+      "map": "de_ancient",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "full",
+        "anti_eco"
+      ],
+      "name": "B rush via cave",
+      "call": "רץ B דרך cave. פלאש אחד ולא עוצרים. ancient איטי בדרך כלל — זה עובד בגלל זה.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "cave"
+        },
+        {
+          "slot": "trade",
+          "pos": "cave"
+        },
+        {
+          "slot": "util",
+          "pos": "flash"
+        },
+        {
+          "slot": "awp",
+          "pos": "cave"
+        },
+        {
+          "slot": "lurk",
+          "pos": "mid"
+        }
+      ],
+      "utility": [
+        "flash B"
+      ],
+      "inspired_by": "FURIA",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "ancient_t_pistol_b",
+      "map": "de_ancient",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "pistol"
+      ],
+      "name": "Pistol B",
+      "call": "פיסטול B דרך cave. ארבעה מהר, אחד mid למידע. פלאשים, אחד kevlar.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "cave"
+        },
+        {
+          "slot": "trade",
+          "pos": "cave"
+        },
+        {
+          "slot": "util",
+          "pos": "cave, flashes"
+        },
+        {
+          "slot": "awp",
+          "pos": "cave"
+        },
+        {
+          "slot": "lurk",
+          "pos": "mid, info"
+        }
+      ],
+      "utility": [
+        "2x flash"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "ancient_t_eco_a",
+      "map": "de_ancient",
+      "side": "T",
+      "family": "eco_stack",
+      "round_types": [
+        "eco"
+      ],
+      "name": "Eco five A main",
+      "call": "אקו. חמישה A main צמודים. שני רובים ויוצאים.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "A main"
+        },
+        {
+          "slot": "trade",
+          "pos": "A main"
+        },
+        {
+          "slot": "util",
+          "pos": "A main"
+        },
+        {
+          "slot": "lurk",
+          "pos": "A main"
+        },
+        {
+          "slot": "awp",
+          "pos": "A main"
+        }
+      ],
+      "utility": [],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "ancient_ct_setup",
+      "map": "de_ancient",
+      "side": "CT",
+      "family": "setup",
+      "round_types": [
+        "full",
+        "force",
+        "eco"
+      ],
+      "name": "Standard CT",
+      "call": "סטנדרט. מכסים mid, cave, A main ושני הסייטים בלי לרוטט יותר מדי. שחקן ה-mid מעכב ולא מת בחינם.",
+      "slots": [
+        {
+          "slot": "awp",
+          "pos": "mid / sniper's nest",
+          "posture": "safe"
+        },
+        {
+          "slot": "anchor",
+          "pos": "A site"
+        },
+        {
+          "slot": "rotate",
+          "pos": "A main / donut"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B site"
+        },
+        {
+          "slot": "rotate",
+          "pos": "cave"
+        }
+      ],
+      "utility": [
+        "molly cave",
+        "smoke mid",
+        "molly donut"
+      ],
+      "notes": "The mid player delays and avoids dying for free",
+      "inspired_by": "general",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "ancient_ct_aggro_mid",
+      "map": "de_ancient",
+      "side": "CT",
+      "family": "aggro",
+      "round_types": [
+        "full"
+      ],
+      "name": "Deny mid early",
+      "call": "חוסמים mid מוקדם. שניים יוצאים עם פלאש ומולוטוב על donut. בלי mid הם חייבים main או cave ישר.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "mid push"
+        },
+        {
+          "slot": "trade",
+          "pos": "mid",
+          "cover_for": "entry"
+        },
+        {
+          "slot": "awp",
+          "pos": "nest, cover"
+        },
+        {
+          "slot": "anchor",
+          "pos": "A"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B"
+        }
+      ],
+      "max_per_half": 2,
+      "utility": [
+        "molly donut",
+        "flash mid"
+      ],
+      "inspired_by": "general — CT win condition 1: deny mid early",
+      "guest_slot": "trade"
+    },
+    {
+      "id": "ancient_ct_stack_a",
+      "map": "de_ancient",
+      "side": "CT",
+      "family": "stack",
+      "round_types": [
+        "full",
+        "force",
+        "eco"
+      ],
+      "name": "Stack A",
+      "call": "סטאק A. שלושה A, אחד mid, אחד B עם מולוטוב על cave. תעכב, אל תמות שם.",
+      "slots": [
+        {
+          "slot": "anchor",
+          "pos": "A site"
+        },
+        {
+          "slot": "rotate",
+          "pos": "A main"
+        },
+        {
+          "slot": "rotate",
+          "pos": "donut"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B alone, cave molly"
+        }
+      ],
+      "utility": [
+        "molly cave",
+        "smoke ramp"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "ancient_ct_anti_rush",
+      "map": "de_ancient",
+      "side": "CT",
+      "family": "anti_rush",
+      "round_types": [
+        "anti_eco",
+        "pistol"
+      ],
+      "name": "Anti-rush",
+      "call": "אקו שלהם. מולוטובים על cave ועל A main, כולם עמוק. מרחק זה הכל.",
+      "slots": [
+        {
+          "slot": "anchor",
+          "pos": "A deep"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B deep"
+        },
+        {
+          "slot": "rotate",
+          "pos": "cave molly"
+        },
+        {
+          "slot": "rotate",
+          "pos": "A main molly"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid"
+        }
+      ],
+      "utility": [
+        "molly cave",
+        "molly A main"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "anubis_t_default_mid",
+      "map": "de_anubis",
+      "side": "T",
+      "family": "default",
+      "round_types": [
+        "full"
+      ],
+      "name": "Mid default",
+      "call": "דיפולט. הראונד מתחיל ב-mid. שניים mid doors, אחד water, אחד A main, אחד B main. בלי mid הם מוכנים מראש.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "mid — smokes"
+        },
+        {
+          "slot": "entry",
+          "pos": "mid doors"
+        },
+        {
+          "slot": "trade",
+          "pos": "mid"
+        },
+        {
+          "slot": "awp",
+          "pos": "A main",
+          "posture": "safe"
+        },
+        {
+          "slot": "lurk",
+          "pos": "B main"
+        }
+      ],
+      "utility": [
+        "smoke mid",
+        "flash over mid",
+        "molly connector"
+      ],
+      "notes": "Without mid information the Ts can split either site through connector",
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "anubis_t_split_a",
+      "map": "de_anubis",
+      "side": "T",
+      "family": "split",
+      "round_types": [
+        "full"
+      ],
+      "name": "A split via connector",
+      "call": "A split. שניים main, שניים מ-connector, בו זמנית. סמוק heaven, סמוק על ה-walkway, מולי בסייט.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "heaven smoke"
+        },
+        {
+          "slot": "entry",
+          "pos": "A main"
+        },
+        {
+          "slot": "trade",
+          "pos": "A main"
+        },
+        {
+          "slot": "awp",
+          "pos": "connector"
+        },
+        {
+          "slot": "lurk",
+          "pos": "B main"
+        }
+      ],
+      "prereq": "mid control",
+      "utility": [
+        "smoke heaven",
+        "smoke walkway",
+        "molly site",
+        "flash A"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "anubis_t_split_b",
+      "map": "de_anubis",
+      "side": "T",
+      "family": "split",
+      "round_types": [
+        "full"
+      ],
+      "name": "B split via connector",
+      "call": "B split. שניים B main, שניים מ-connector. סמוק על ה-CT, מולי על ה-coffin. צריך mid.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "CT smoke"
+        },
+        {
+          "slot": "entry",
+          "pos": "B main"
+        },
+        {
+          "slot": "trade",
+          "pos": "B main"
+        },
+        {
+          "slot": "awp",
+          "pos": "connector"
+        },
+        {
+          "slot": "lurk",
+          "pos": "A main"
+        }
+      ],
+      "prereq": "mid control",
+      "utility": [
+        "smoke CT",
+        "molly site",
+        "flash B"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "anubis_t_exec_a",
+      "map": "de_anubis",
+      "side": "T",
+      "family": "execute",
+      "round_types": [
+        "full"
+      ],
+      "name": "A execute",
+      "call": "A exec. סמוק heaven, סמוק על ה-stairs, פלאש על ה-jungle. שניים main, אחד connector, אחד שומר גב.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "heaven + stairs smoke"
+        },
+        {
+          "slot": "entry",
+          "pos": "A main"
+        },
+        {
+          "slot": "trade",
+          "pos": "A main"
+        },
+        {
+          "slot": "awp",
+          "pos": "connector"
+        },
+        {
+          "slot": "lurk",
+          "pos": "mid, flank watch"
+        }
+      ],
+      "utility": [
+        "smoke heaven",
+        "smoke stairs",
+        "flash jungle"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "anubis_t_exec_b",
+      "map": "de_anubis",
+      "side": "T",
+      "family": "execute",
+      "round_types": [
+        "full"
+      ],
+      "name": "B execute",
+      "call": "B exec. סמוק market, סמוק CT, מולי בסייט. שלושה main, שניים מחזיקים mid.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "market + CT smoke"
+        },
+        {
+          "slot": "entry",
+          "pos": "B main"
+        },
+        {
+          "slot": "trade",
+          "pos": "B main"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid"
+        },
+        {
+          "slot": "lurk",
+          "pos": "mid"
+        }
+      ],
+      "utility": [
+        "smoke market",
+        "smoke CT",
+        "molly site",
+        "flash B"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "anubis_t_fake_a_to_b",
+      "map": "de_anubis",
+      "side": "T",
+      "family": "fake",
+      "round_types": [
+        "full"
+      ],
+      "name": "Fake A, hit B",
+      "call": "פייק A. כלים ורעש ב-A main. אחרי שתים עשרה שניות כולם B דרך main ו-connector. אחד נשאר A.",
+      "slots": [
+        {
+          "slot": "util",
+          "pos": "A — smokes, noise"
+        },
+        {
+          "slot": "lurk",
+          "pos": "A — stays"
+        },
+        {
+          "slot": "entry",
+          "pos": "B main"
+        },
+        {
+          "slot": "trade",
+          "pos": "connector"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid"
+        }
+      ],
+      "fake_duration_s": 12,
+      "utility": [
+        "smoke heaven",
+        "flash A",
+        "smoke CT on real hit"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "awp"
+    },
+    {
+      "id": "anubis_t_rush_a",
+      "map": "de_anubis",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "full",
+        "anti_eco"
+      ],
+      "name": "A rush",
+      "call": "רץ A main. פלאש אחד ולא עוצרים. anubis נוטה ל-T, הקצב בצד שלנו.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "A main"
+        },
+        {
+          "slot": "trade",
+          "pos": "A main"
+        },
+        {
+          "slot": "util",
+          "pos": "flash"
+        },
+        {
+          "slot": "awp",
+          "pos": "A main"
+        },
+        {
+          "slot": "lurk",
+          "pos": "mid"
+        }
+      ],
+      "utility": [
+        "flash A"
+      ],
+      "inspired_by": "FURIA",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "anubis_t_pistol_b",
+      "map": "de_anubis",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "pistol"
+      ],
+      "name": "Pistol B",
+      "call": "פיסטול B. ארבעה main, אחד mid למידע. פלאשים, אחד kevlar.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "B main"
+        },
+        {
+          "slot": "trade",
+          "pos": "B main"
+        },
+        {
+          "slot": "util",
+          "pos": "B main, flashes"
+        },
+        {
+          "slot": "awp",
+          "pos": "B main"
+        },
+        {
+          "slot": "lurk",
+          "pos": "mid"
+        }
+      ],
+      "utility": [
+        "2x flash"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "anubis_t_eco_a",
+      "map": "de_anubis",
+      "side": "T",
+      "family": "eco_stack",
+      "round_types": [
+        "eco"
+      ],
+      "name": "Eco five A",
+      "call": "אקו. חמישה A main צמודים. שני רובים.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "A main"
+        },
+        {
+          "slot": "trade",
+          "pos": "A main"
+        },
+        {
+          "slot": "util",
+          "pos": "A main"
+        },
+        {
+          "slot": "lurk",
+          "pos": "A main"
+        },
+        {
+          "slot": "awp",
+          "pos": "A main"
+        }
+      ],
+      "utility": [],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "anubis_ct_setup_212",
+      "map": "de_anubis",
+      "side": "CT",
+      "family": "setup",
+      "round_types": [
+        "full",
+        "force",
+        "eco"
+      ],
+      "name": "2-1-2 standard",
+      "call": "2-1-2. שניים A, אחד mid, שניים B. שחקן ה-mid הוא הכי חשוב — בלי מידע משם הם מפצלים כל סייט.",
+      "slots": [
+        {
+          "slot": "anchor",
+          "pos": "A site"
+        },
+        {
+          "slot": "rotate",
+          "pos": "A walkway"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid",
+          "posture": "safe"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B site"
+        },
+        {
+          "slot": "rotate",
+          "pos": "B market"
+        }
+      ],
+      "utility": [
+        "molly mid",
+        "smoke mid",
+        "mollies on mains"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "anubis_ct_aggro_mid",
+      "map": "de_anubis",
+      "side": "CT",
+      "family": "aggro",
+      "round_types": [
+        "full"
+      ],
+      "name": "Mid aggression",
+      "call": "לוקחים mid. שניים יוצאים עם פלאש, אחד מכסה. mid זה כל המאפ — אם ניקח, הם צפויים.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "mid push"
+        },
+        {
+          "slot": "trade",
+          "pos": "mid",
+          "cover_for": "entry"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid back"
+        },
+        {
+          "slot": "anchor",
+          "pos": "A"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B"
+        }
+      ],
+      "max_per_half": 2,
+      "utility": [
+        "flash mid",
+        "molly connector"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "trade"
+    },
+    {
+      "id": "anubis_ct_stack_b",
+      "map": "de_anubis",
+      "side": "CT",
+      "family": "stack",
+      "round_types": [
+        "full",
+        "force",
+        "eco"
+      ],
+      "name": "Stack B",
+      "call": "סטאק B. שלושה B, אחד mid, אחד A עם מולוטוב וסמוק. עיכוב בלבד ב-A.",
+      "slots": [
+        {
+          "slot": "anchor",
+          "pos": "B site"
+        },
+        {
+          "slot": "rotate",
+          "pos": "B market"
+        },
+        {
+          "slot": "rotate",
+          "pos": "B back"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid"
+        },
+        {
+          "slot": "anchor",
+          "pos": "A alone, delay"
+        }
+      ],
+      "utility": [
+        "molly A main",
+        "smoke A"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "anubis_ct_anti_rush",
+      "map": "de_anubis",
+      "side": "CT",
+      "family": "anti_rush",
+      "round_types": [
+        "anti_eco",
+        "pistol"
+      ],
+      "name": "Anti-rush",
+      "call": "אקו שלהם. מולוטובים על שני ה-mains, כולם עמוק, אין פיקים ב-mid.",
+      "slots": [
+        {
+          "slot": "anchor",
+          "pos": "A deep"
+        },
+        {
+          "slot": "anchor",
+          "pos": "B deep"
+        },
+        {
+          "slot": "rotate",
+          "pos": "A main molly"
+        },
+        {
+          "slot": "rotate",
+          "pos": "B main molly"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid"
+        }
+      ],
+      "utility": [
+        "molly A main",
+        "molly B main"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "rotate"
+    },
+    {
+      "id": "inferno_t_anti_eco",
+      "map": "de_inferno",
+      "side": "T",
+      "family": "anti_eco",
+      "round_types": [
+        "anti_eco"
+      ],
+      "name": "Anti-eco spread banana",
+      "call": "הם על אקו. לא רצים ולא נכנסים לפינות. ארבעה banana עם מרחק, אחד apps שומר. פלאש לפני כל פינה.",
+      "slots": [
+        {
+          "slot": "awp",
+          "pos": "arch, long angle",
+          "posture": "safe"
+        },
+        {
+          "slot": "entry",
+          "pos": "banana, slow"
+        },
+        {
+          "slot": "trade",
+          "pos": "banana"
+        },
+        {
+          "slot": "util",
+          "pos": "banana, flashes"
+        },
+        {
+          "slot": "lurk",
+          "pos": "watches the flank"
+        }
+      ],
+      "utility": [
+        "flashes before every corner"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "nuke_t_anti_eco",
+      "map": "de_nuke",
+      "side": "T",
+      "family": "anti_eco",
+      "round_types": [
+        "anti_eco"
+      ],
+      "name": "Anti-eco spread yard",
+      "call": "הם על אקו. לא רצים ולא נכנסים לפינות. ארבעה yard עם מרחק, אחד lobby שומר. פלאש לפני כל פינה.",
+      "slots": [
+        {
+          "slot": "awp",
+          "pos": "ramp, long angle",
+          "posture": "safe"
+        },
+        {
+          "slot": "entry",
+          "pos": "yard, slow"
+        },
+        {
+          "slot": "trade",
+          "pos": "yard"
+        },
+        {
+          "slot": "util",
+          "pos": "yard, flashes"
+        },
+        {
+          "slot": "lurk",
+          "pos": "watches the flank"
+        }
+      ],
+      "utility": [
+        "flashes before every corner"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "cache_t_anti_eco",
+      "map": "de_cache",
+      "side": "T",
+      "family": "anti_eco",
+      "round_types": [
+        "anti_eco"
+      ],
+      "name": "Anti-eco spread mid",
+      "call": "הם על אקו. לא רצים ולא נכנסים לפינות. ארבעה mid עם מרחק, אחד B halls שומר. פלאש לפני כל פינה.",
+      "slots": [
+        {
+          "slot": "awp",
+          "pos": "A main, long angle",
+          "posture": "safe"
+        },
+        {
+          "slot": "entry",
+          "pos": "mid, slow"
+        },
+        {
+          "slot": "trade",
+          "pos": "mid"
+        },
+        {
+          "slot": "util",
+          "pos": "mid, flashes"
+        },
+        {
+          "slot": "lurk",
+          "pos": "watches the flank"
+        }
+      ],
+      "utility": [
+        "flashes before every corner"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "dust2_t_anti_eco",
+      "map": "de_dust2",
+      "side": "T",
+      "family": "anti_eco",
+      "round_types": [
+        "anti_eco"
+      ],
+      "name": "Anti-eco spread mid",
+      "call": "הם על אקו. לא רצים ולא נכנסים לפינות. ארבעה mid עם מרחק, אחד long שומר. פלאש לפני כל פינה.",
+      "slots": [
+        {
+          "slot": "awp",
+          "pos": "long, long angle",
+          "posture": "safe"
+        },
+        {
+          "slot": "entry",
+          "pos": "mid, slow"
+        },
+        {
+          "slot": "trade",
+          "pos": "mid"
+        },
+        {
+          "slot": "util",
+          "pos": "mid, flashes"
+        },
+        {
+          "slot": "lurk",
+          "pos": "watches the flank"
+        }
+      ],
+      "utility": [
+        "flashes before every corner"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "ancient_t_anti_eco",
+      "map": "de_ancient",
+      "side": "T",
+      "family": "anti_eco",
+      "round_types": [
+        "anti_eco"
+      ],
+      "name": "Anti-eco spread mid",
+      "call": "הם על אקו. לא רצים ולא נכנסים לפינות. ארבעה mid עם מרחק, אחד cave שומר. פלאש לפני כל פינה.",
+      "slots": [
+        {
+          "slot": "awp",
+          "pos": "A main, long angle",
+          "posture": "safe"
+        },
+        {
+          "slot": "entry",
+          "pos": "mid, slow"
+        },
+        {
+          "slot": "trade",
+          "pos": "mid"
+        },
+        {
+          "slot": "util",
+          "pos": "mid, flashes"
+        },
+        {
+          "slot": "lurk",
+          "pos": "watches the flank"
+        }
+      ],
+      "utility": [
+        "flashes before every corner"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "anubis_t_anti_eco",
+      "map": "de_anubis",
+      "side": "T",
+      "family": "anti_eco",
+      "round_types": [
+        "anti_eco"
+      ],
+      "name": "Anti-eco spread mid",
+      "call": "הם על אקו. לא רצים ולא נכנסים לפינות. ארבעה mid עם מרחק, אחד B main שומר. פלאש לפני כל פינה.",
+      "slots": [
+        {
+          "slot": "awp",
+          "pos": "A main, long angle",
+          "posture": "safe"
+        },
+        {
+          "slot": "entry",
+          "pos": "mid, slow"
+        },
+        {
+          "slot": "trade",
+          "pos": "mid"
+        },
+        {
+          "slot": "util",
+          "pos": "mid, flashes"
+        },
+        {
+          "slot": "lurk",
+          "pos": "watches the flank"
+        }
+      ],
+      "utility": [
+        "flashes before every corner"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "nuke_t_force",
+      "map": "de_nuke",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "force"
+      ],
+      "name": "Force A via squeaky",
+      "call": "פורס. A דרך squeaky, כולם יחד. הראונד הבא full בכל מקרה, אין מה לחסוך.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "squeaky"
+        },
+        {
+          "slot": "trade",
+          "pos": "squeaky"
+        },
+        {
+          "slot": "util",
+          "pos": "molly mini"
+        },
+        {
+          "slot": "awp",
+          "pos": "squeaky"
+        },
+        {
+          "slot": "lurk",
+          "pos": "holds the flank"
+        }
+      ],
+      "utility": [
+        "molly mini"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "cache_t_force",
+      "map": "de_cache",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "force"
+      ],
+      "name": "Force B main",
+      "call": "פורס. B main, כולם יחד. הראונד הבא full בכל מקרה, אין מה לחסוך.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "B main"
+        },
+        {
+          "slot": "trade",
+          "pos": "B main"
+        },
+        {
+          "slot": "util",
+          "pos": "flash B"
+        },
+        {
+          "slot": "awp",
+          "pos": "B main"
+        },
+        {
+          "slot": "lurk",
+          "pos": "holds the flank"
+        }
+      ],
+      "utility": [
+        "flash B"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "dust2_t_force",
+      "map": "de_dust2",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "force"
+      ],
+      "name": "Force B via tunnels",
+      "call": "פורס. B דרך tunnels, כולם יחד. הראונד הבא full בכל מקרה, אין מה לחסוך.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "tunnels"
+        },
+        {
+          "slot": "trade",
+          "pos": "tunnels"
+        },
+        {
+          "slot": "util",
+          "pos": "smoke B door"
+        },
+        {
+          "slot": "awp",
+          "pos": "tunnels"
+        },
+        {
+          "slot": "lurk",
+          "pos": "holds the flank"
+        }
+      ],
+      "utility": [
+        "smoke B door"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "ancient_t_force",
+      "map": "de_ancient",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "force"
+      ],
+      "name": "Force B via cave",
+      "call": "פורס. B דרך cave, כולם יחד. הראונד הבא full בכל מקרה, אין מה לחסוך.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "cave"
+        },
+        {
+          "slot": "trade",
+          "pos": "cave"
+        },
+        {
+          "slot": "util",
+          "pos": "smoke ramp"
+        },
+        {
+          "slot": "awp",
+          "pos": "cave"
+        },
+        {
+          "slot": "lurk",
+          "pos": "holds the flank"
+        }
+      ],
+      "utility": [
+        "smoke ramp"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "anubis_t_force",
+      "map": "de_anubis",
+      "side": "T",
+      "family": "rush",
+      "round_types": [
+        "force"
+      ],
+      "name": "Force A main",
+      "call": "פורס. A main, כולם יחד. הראונד הבא full בכל מקרה, אין מה לחסוך.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "A main"
+        },
+        {
+          "slot": "trade",
+          "pos": "A main"
+        },
+        {
+          "slot": "util",
+          "pos": "flash A"
+        },
+        {
+          "slot": "awp",
+          "pos": "A main"
+        },
+        {
+          "slot": "lurk",
+          "pos": "holds the flank"
+        }
+      ],
+      "utility": [
+        "flash A"
+      ],
+      "inspired_by": "general",
+      "guest_slot": "lurk"
+    },
+    {
+      "id": "d2_ct_house_long3",
+      "map": "de_dust2",
+      "side": "CT",
+      "family": "setup",
+      "round_types": [
+        "full",
+        "force",
+        "eco"
+      ],
+      "name": "House default — 3 long",
+      "call": "הדיפולט שלנו. אחד B, אחד mid, שלושה long. אחרי ה-pick אחד ל-short, אחד רוטייטור.",
+      "call_full": "הדיפולט שלנו. אחד B, אחד mid, שלושה long. אחרי שלוקחים long — אחד יורד short, אחד הופך לרוטייטור ועומד בקרוב ל-CT. B שומר סמוק לעיכוב, לא מולוטוב.",
+      "slots": [
+        {
+          "slot": "anchor",
+          "pos": "B site — keeps a smoke for delay, not a molly"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid doors",
+          "posture": "safe"
+        },
+        {
+          "slot": "entry",
+          "pos": "long, contests early"
+        },
+        {
+          "slot": "trade",
+          "pos": "long, then short/cat"
+        },
+        {
+          "slot": "rotate",
+          "pos": "long nearest CT spawn — designated rotator"
+        }
+      ],
+      "guest_slot": "rotate",
+      "utility": [
+        "smoke B for delay",
+        "molly long",
+        "flash long"
+      ],
+      "notes": "Rotator must be the long player closest to CT spawn, so the B rotate is short. He leaves on the FIRST tunnels call, not the second.",
+      "inspired_by": "the group's own setup"
+    },
+    {
+      "id": "d2_ct_house_long2_cat",
+      "map": "de_dust2",
+      "side": "CT",
+      "family": "setup",
+      "round_types": [
+        "full",
+        "force"
+      ],
+      "name": "House variant — 2 long, early cat",
+      "call": "וריאציה. אחד B, אחד mid, שניים long, אחד cat מוקדם. שומרים על הקריאה שלהם לא מדויקת.",
+      "slots": [
+        {
+          "slot": "anchor",
+          "pos": "B site"
+        },
+        {
+          "slot": "awp",
+          "pos": "mid doors",
+          "posture": "safe"
+        },
+        {
+          "slot": "entry",
+          "pos": "long"
+        },
+        {
+          "slot": "trade",
+          "pos": "long"
+        },
+        {
+          "slot": "rotate",
+          "pos": "cat early — covers mid and B rotate"
+        }
+      ],
+      "guest_slot": "rotate",
+      "utility": [
+        "smoke B",
+        "molly cat",
+        "flash long"
+      ],
+      "notes": "Run this roughly every third round. 3-long every single round is readable — a smart T side stops contesting long and takes B or cat for free.",
+      "inspired_by": "the group's own setup, varied"
+    },
+    {
+      "id": "d2_t_house_default",
+      "map": "de_dust2",
+      "side": "T",
+      "family": "default",
+      "round_types": [
+        "full",
+        "force"
+      ],
+      "name": "House T default — the one we always run",
+      "call": "דיפולט. שניים long, אחד cat, אחד mid, אחד tunnels. אותן עמדות כל ראונד.",
+      "call_full": "דיפולט. שניים long לוחצים, אחד cat, אחד mid doors עם סמוק, אחד tunnels. אותן עמדות כל ראונד. בשעון 0:40 אני אומר לאן.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "long — pressures the corner, does not over-peek",
+          "util": "flash for long"
+        },
+        {
+          "slot": "trade",
+          "pos": "long — second body, trades only",
+          "util": "molly pit"
+        },
+        {
+          "slot": "util",
+          "pos": "mid doors — throws the mid smoke, feeds info",
+          "util": "smoke mid doors"
+        },
+        {
+          "slot": "awp",
+          "pos": "cat / short — the pivot of the whole round",
+          "posture": "safe",
+          "util": "smoke cross"
+        },
+        {
+          "slot": "lurk",
+          "pos": "tunnels / upper B — holds the B threat alive",
+          "util": "keeps his smoke"
+        }
+      ],
+      "guest_slot": "lurk",
+      "utility": [
+        "smoke mid doors",
+        "smoke cross",
+        "molly pit",
+        "flash long"
+      ],
+      "trigger": "clock 0:40 — caller picks one of three branches",
+      "decision_tree": [
+        {
+          "if": "cat is free",
+          "then": "A split — long pair + cat player, simultaneous",
+          "strat": "d2_t_split_a"
+        },
+        {
+          "if": "long is stacked / two died there",
+          "then": "everyone B through tunnels, smoke B door",
+          "strat": "d2_t_exec_b"
+        },
+        {
+          "if": "no information either way",
+          "then": "late B at 0:30, the default_then_push branch",
+          "strat": "d2_t_default_then_push_b"
+        }
+      ],
+      "notes": "This is the ONE T strat that never varies. Same five positions, same utility owner, every single round. Its value is that it becomes muscle memory and that every fake and split branches off it looking identical for the first 20 seconds. Do not let the selector swap it out on full buys below 6 rounds of data.",
+      "inspired_by": "general — modern meta: take the central area first, pick the site later"
+    },
+    {
+      "id": "inferno_t_house_default",
+      "map": "de_inferno",
+      "side": "T",
+      "family": "default",
+      "round_types": [
+        "full",
+        "force"
+      ],
+      "name": "House T default — banana exchange",
+      "call": "דיפולט. שניים banana, אחד כלים, אחד apps, אחד second mid. לא dry peek. ב-0:40 אני אומר.",
+      "call_full": "דיפולט. שניים banana אבל לא נכנסים — מחכים לכלים. אחד אחראי על המולוטוב וה-HE, אחד apps עושה רעש, אחד second mid למידע. סמוק ה-CT נשמר, לא נזרק. ב-0:40 אני אומר לאן.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "banana — takes the fight only after the util lands",
+          "util": "flash over banana"
+        },
+        {
+          "slot": "trade",
+          "pos": "banana — second body, trades only",
+          "util": "HE banana"
+        },
+        {
+          "slot": "util",
+          "pos": "banana back — owns the molly, SAVES the CT smoke",
+          "util": "molly car + holds CT smoke"
+        },
+        {
+          "slot": "lurk",
+          "pos": "apartments — keeps the A threat alive, makes noise",
+          "util": "keeps his flash"
+        },
+        {
+          "slot": "awp",
+          "pos": "second mid / arch — info and pivot",
+          "posture": "safe",
+          "util": "smoke short"
+        }
+      ],
+      "guest_slot": "lurk",
+      "utility": [
+        "molly banana car",
+        "HE banana",
+        "flash over",
+        "smoke CT — SAVED for the execute"
+      ],
+      "trigger": "clock 0:40",
+      "decision_tree": [
+        {
+          "if": "banana is ours — they spent util or we got a pick",
+          "then": "B execute: CT smoke, molly coffins and dark, walk in together",
+          "strat": "inferno_t_exec_b"
+        },
+        {
+          "if": "banana lost or two died there",
+          "then": "A through apps and arch — we already have the apps body",
+          "strat": "inferno_t_exec_a_apps"
+        },
+        {
+          "if": "no information",
+          "then": "hold banana, force more util out of them, late B at 0:30",
+          "strat": "inferno_t_default_then_push_b"
+        }
+      ],
+      "notes": "Inferno is CT-sided, so the default's job is to make them spend utility, not to win a fight. The single most common T mistake here is burning the CT smoke during the default. It belongs to the util slot and it is thrown only on the execute.",
+      "inspired_by": "general — the first 20s of an Inferno round are a utility exchange"
+    },
+    {
+      "id": "nuke_t_house_default",
+      "map": "de_nuke",
+      "side": "T",
+      "family": "default",
+      "round_types": [
+        "full",
+        "force"
+      ],
+      "name": "House T default — outside control",
+      "call": "דיפולט. שניים yard, אחד כלים, אחד lobby, אחד ramp. סמוק heaven נשמר. ב-0:40 אני אומר.",
+      "call_full": "דיפולט. שניים yard לוקחים outside, אחד אחראי כלים, אחד lobby למידע ולגמישות, אחד ramp מחזיק איום. סמוק heaven לא נזרק בדיפולט. ב-0:40 אני אומר לאן.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "yard — contests outside",
+          "util": "flash yard"
+        },
+        {
+          "slot": "trade",
+          "pos": "yard — second body",
+          "util": "molly hut"
+        },
+        {
+          "slot": "util",
+          "pos": "yard back — owns and SAVES the heaven smoke",
+          "util": "holds heaven smoke"
+        },
+        {
+          "slot": "awp",
+          "pos": "lobby — info and the pivot, can go A or drop vents",
+          "posture": "safe",
+          "util": "smoke hut"
+        },
+        {
+          "slot": "lurk",
+          "pos": "ramp / silo — holds the ramp threat",
+          "util": "keeps his molly"
+        }
+      ],
+      "guest_slot": "lurk",
+      "utility": [
+        "flash yard",
+        "molly hut",
+        "smoke heaven — SAVED",
+        "smoke hut"
+      ],
+      "trigger": "clock 0:40",
+      "decision_tree": [
+        {
+          "if": "outside is clean",
+          "then": "A through squeaky and hut, heaven smoke now",
+          "strat": "nuke_t_exec_a"
+        },
+        {
+          "if": "outside contested hard",
+          "then": "drop vents to B — their vent rotation is slow",
+          "strat": "nuke_t_exec_b_vents"
+        },
+        {
+          "if": "no information",
+          "then": "keep outside, late A at 0:30",
+          "strat": "nuke_t_default_then_push_a"
+        }
+      ],
+      "notes": "Nuke is the most CT-sided map in the pool. The T half is won by not wasting utility before the commit. Heaven smoke belongs to the util slot and is thrown on the execute only.",
+      "inspired_by": "general — on Nuke it's Outside, the way it's Mid on Mirage"
+    },
+    {
+      "id": "anubis_t_house_default",
+      "map": "de_anubis",
+      "side": "T",
+      "family": "default",
+      "round_types": [
+        "full",
+        "force"
+      ],
+      "name": "House T default — mid first",
+      "call": "דיפולט. שניים mid doors, אחד כלים, אחד A main, אחד B main. ב-0:40 אני אומר לאיזה סייט.",
+      "call_full": "דיפולט. שניים לוחצים mid doors, אחד אחראי על סמוק המיד, אחד A main למידע, אחד B main מחזיק איום. עם mid וconnector אנחנו מפצלים כל סייט. ב-0:40 אני אומר.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "mid doors — contests mid",
+          "util": "flash over mid"
+        },
+        {
+          "slot": "trade",
+          "pos": "mid — second body",
+          "util": "molly connector"
+        },
+        {
+          "slot": "util",
+          "pos": "mid back — owns the mid smoke",
+          "util": "smoke mid"
+        },
+        {
+          "slot": "awp",
+          "pos": "A main — pressure and info",
+          "posture": "safe",
+          "util": "keeps his smoke"
+        },
+        {
+          "slot": "lurk",
+          "pos": "B main — holds the B threat, reports which site is thin",
+          "util": "keeps his flash"
+        }
+      ],
+      "guest_slot": "lurk",
+      "utility": [
+        "smoke mid",
+        "flash over mid",
+        "molly connector"
+      ],
+      "trigger": "clock 0:40",
+      "decision_tree": [
+        {
+          "if": "mid and connector are ours",
+          "then": "split whichever site the lurk says is thin — A or B, both are live",
+          "strat": "anubis_t_split_b"
+        },
+        {
+          "if": "mid lost",
+          "then": "straight A main with full utility",
+          "strat": "anubis_t_exec_a"
+        },
+        {
+          "if": "no information",
+          "then": "B split through connector — Anubis is T-sided, late B pays",
+          "strat": "anubis_t_split_b"
+        }
+      ],
+      "notes": "Anubis leans T, so this default can afford to be greedy for mid. Without mid info the CTs set up in advance and the map flips to them.",
+      "inspired_by": "general — the default T round starts with mid"
+    },
+    {
+      "id": "mirage_t_house_default",
+      "map": "de_mirage",
+      "side": "T",
+      "family": "default",
+      "round_types": [
+        "full",
+        "force"
+      ],
+      "name": "House T default — mid first",
+      "call": "דיפולט. שניים short, אחד כלים, אחד palace, אחד apps. סמוק window נזרק מיד. ב-0:40 אני אומר.",
+      "call_full": "דיפולט. שניים לוחצים short, אחד אחראי כלים — זורק את סמוק ה-window מיד ושומר את jungle, אחד palace למידע, אחד apps מחזיק איום על B. ב-0:40 אני אומר לאיזה סייט.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "short — contests short/cat, does not over-peek",
+          "util": "flash over short"
+        },
+        {
+          "slot": "trade",
+          "pos": "short — second body, trades only",
+          "util": "molly connector"
+        },
+        {
+          "slot": "util",
+          "pos": "mid — throws the window smoke NOW, SAVES jungle and CT",
+          "util": "smoke window; holds jungle + CT"
+        },
+        {
+          "slot": "awp",
+          "pos": "palace — pressure and A info",
+          "posture": "safe",
+          "util": "keeps his smoke"
+        },
+        {
+          "slot": "lurk",
+          "pos": "apartments — keeps the B threat alive, reports if B is thin",
+          "util": "keeps his flash"
+        }
+      ],
+      "guest_slot": "lurk",
+      "utility": [
+        "smoke window — thrown in the default",
+        "flash over short",
+        "molly connector",
+        "smoke jungle + CT — SAVED"
+      ],
+      "trigger": "clock 0:40",
+      "decision_tree": [
+        {
+          "if": "short/connector are ours",
+          "then": "A split — connector pair and palace pair, simultaneous",
+          "strat": "mirage_t_split_a"
+        },
+        {
+          "if": "mid contested hard or two died short",
+          "then": "B through apps, market smoke, one holds short to deny connector",
+          "strat": "mirage_t_exec_b"
+        },
+        {
+          "if": "no information",
+          "then": "late A at 0:30 from palace and short",
+          "strat": "mirage_t_default_then_push_a"
+        }
+      ],
+      "notes": "Mirage is the one map where the control smoke IS thrown during the default — window is what buys mid. The jungle and CT smokes are the ones that must survive to the execute. Mirage is also the most-picked map in pro and FACEIT play, so this default gets used even though the group does not pick it.",
+      "inspired_by": "general — the default T plan is to take mid control first and decide the site later"
+    },
+    {
+      "id": "cache_t_house_default",
+      "map": "de_cache",
+      "side": "T",
+      "family": "default",
+      "round_types": [
+        "full",
+        "force"
+      ],
+      "name": "House T default — garage into vent",
+      "call": "דיפולט. שניים garage, אחד כלים, אחד A main, אחד B halls. אחד לוקח vent. ב-0:40 אני אומר.",
+      "call_full": "דיפולט. שניים נכנסים garage — אחד מתחת ל-boost, אחד שמאלה לוקח vent. אחד אחראי כלים, זורק סמוק Z ושומר את truck. אחד A main למידע, אחד B halls מחזיק איום. ב-0:40 אני אומר.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "garage — under boost",
+          "util": "flash over mid"
+        },
+        {
+          "slot": "trade",
+          "pos": "garage — breaks left, takes and holds vent",
+          "util": "molly sandbags"
+        },
+        {
+          "slot": "util",
+          "pos": "garage back — throws smoke Z, SAVES truck and highway",
+          "util": "smoke Z; holds truck"
+        },
+        {
+          "slot": "awp",
+          "pos": "A main — pressure and info",
+          "posture": "safe",
+          "util": "keeps his smoke"
+        },
+        {
+          "slot": "lurk",
+          "pos": "B halls — keeps the B threat alive",
+          "util": "keeps his flash"
+        }
+      ],
+      "guest_slot": "lurk",
+      "utility": [
+        "smoke Z",
+        "molly sandbags",
+        "flash over mid",
+        "smoke truck + highway — SAVED"
+      ],
+      "trigger": "clock 0:40",
+      "decision_tree": [
+        {
+          "if": "vent is ours",
+          "then": "B split — two B main, three through vent to checkers. The strongest play on the map",
+          "strat": "cache_t_split_b_vents"
+        },
+        {
+          "if": "mid contested hard",
+          "then": "A split main and highway, truck smoke now",
+          "strat": "cache_t_split_a_highway"
+        },
+        {
+          "if": "no information",
+          "then": "late B with late heaven and hell smokes",
+          "strat": "cache_t_exec_b"
+        }
+      ],
+      "notes": "Vent control is the whole map. Whoever wins mid on Cache usually wins the round, and vent is what turns mid into a B split the CTs cannot read. The truck smoke is what cuts their mid-to-A rotation during the execute — it must survive the default.",
+      "inspired_by": "general — garage in, one under boost, one takes vent"
+    },
+    {
+      "id": "ancient_t_house_default",
+      "map": "de_ancient",
+      "side": "T",
+      "family": "default",
+      "round_types": [
+        "full",
+        "force"
+      ],
+      "name": "House T default — mid plus donut",
+      "call": "דיפולט. שניים mid, אחד donut, אחד כלים, אחד cave. בלי donut אין mid. ב-0:40 אני אומר.",
+      "call_full": "דיפולט. שניים לוחצים mid ואחד מהם לוקח donut — בלי donut השליטה לא שלמה. אחד אחראי כלים, סמוק על sniper's nest ושומר את temple. אחד A main, אחד cave מחזיק איום. ב-0:40 אני אומר.",
+      "slots": [
+        {
+          "slot": "entry",
+          "pos": "mid — contests, does not over-extend",
+          "util": "flash over mid"
+        },
+        {
+          "slot": "trade",
+          "pos": "mid then donut — control is not complete without it",
+          "util": "molly donut"
+        },
+        {
+          "slot": "util",
+          "pos": "mid back — smokes sniper's nest, SAVES temple and CT",
+          "util": "smoke nest; holds temple"
+        },
+        {
+          "slot": "awp",
+          "pos": "A main — pressure and info",
+          "posture": "safe",
+          "util": "keeps his smoke"
+        },
+        {
+          "slot": "lurk",
+          "pos": "cave — keeps the B threat alive",
+          "util": "keeps his flash"
+        }
+      ],
+      "guest_slot": "lurk",
+      "utility": [
+        "smoke sniper's nest",
+        "molly donut",
+        "flash over mid",
+        "smoke temple + CT — SAVED"
+      ],
+      "trigger": "clock 0:40",
+      "decision_tree": [
+        {
+          "if": "mid and donut are ours",
+          "then": "A split — main pair and donut pair, temple smoke now",
+          "strat": "ancient_t_split_a"
+        },
+        {
+          "if": "mid lost",
+          "then": "cave control into B, ramp smoke",
+          "strat": "ancient_t_cave_b"
+        },
+        {
+          "if": "no information",
+          "then": "mid fake into B — looks identical to the A split for the first 12 seconds",
+          "strat": "ancient_t_fake_mid_to_b"
+        }
+      ],
+      "notes": "Mid control on Ancient is not control if donut is ignored. The third branch is the clearest example of why a stable default matters: the mid fake only works because the real A split starts from the exact same positions.",
+      "inspired_by": "general — Ancient's T win conditions all start at mid or cave"
+    }
+  ],
+  "map_rotation": {
+    "primary": [
+      "de_dust2",
+      "de_inferno",
+      "de_nuke",
+      "de_anubis"
+    ],
+    "secondary": [
+      "de_mirage",
+      "de_cache",
+      "de_ancient"
+    ],
+    "note": "Primary = what the group actually plays. Seed stats, demo joins and LLM post-match suggestions should prioritise these. Secondary stays enabled for when FACEIT draws it."
+  },
+  "field_notes": {
+    "guest_slot": "The least critical slot in this strat. With 4 core + 1 random it is the slot the random gets (or that goes unfilled under the bait policy). If a core player disconnects mid-match, this is the slot that drops."
+  },
+  "house_defaults": {
+    "de_dust2_CT": "d2_ct_house_long3",
+    "de_dust2_T": "d2_t_house_default",
+    "de_inferno_T": "inferno_t_house_default",
+    "de_nuke_T": "nuke_t_house_default",
+    "de_anubis_T": "anubis_t_house_default",
+    "de_mirage_T": "mirage_t_house_default",
+    "de_cache_T": "cache_t_house_default",
+    "de_ancient_T": "ancient_t_house_default",
+    "de_inferno_CT": "inferno_ct_setup",
+    "de_nuke_CT": "nuke_ct_setup",
+    "de_anubis_CT": "anubis_ct_setup_212"
+  },
+  "house_defaults_note": "CT on Inferno/Nuke/Anubis: the group plays standard spawns, so the standard setup is the house default (2026-11-28)."
+}

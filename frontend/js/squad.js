@@ -10,8 +10,11 @@
       const r = await API.squadPlayers();
       members = r.members.map(m => ({ ...m }));
       $('sq-team').value = r.team || ''; $('sq-intro').checked = r.intro !== false;
-      loaded = true; dirty = false; render();
-    } catch (e) { $('sq-list').innerHTML = `<div class="empty">failed to load: ${esc(e.message)}</div>`; }
+      loaded = true; dirty = false; $('sq-save').disabled = false; render();
+    } catch (e) {   // saving now would write an empty squad over the real one
+      $('sq-save').disabled = true;
+      $('sq-list').innerHTML = `<div class="empty">failed to load: ${esc(e.message)}</div>`;
+    }
   }
   const initials = (m) => (m.card_name || m.name || '?').replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || '?';
   function face(m) {
@@ -45,6 +48,7 @@
     });
   }
   async function save(quiet) {
+    if (!loaded) return;
     readInputs();
     const keep = members.filter(m => m.name || m.steamid);
     try {

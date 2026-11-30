@@ -1,0 +1,500 @@
+"""The strat caller: GSI in, a call out in every freezetime (Discord text + voice), stats closed after the match.
+
+    uv run --group bot python -m strat_caller
+
+Settings live in data/strat_caller/secrets.toml (token, FACEIT key, Discord ids, demo folders).
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import random
+import re
+import tomllib
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+import discord
+from discord import app_commands
+
+from backend import config as app_config
+from backend.record import FFMPEG_EXE
+
+from . import economy, gsi, join, selector
+from .db import OUT_DIR, PLAYBOOK_PATH, connect, seed_strats
+from .faceit import Faceit, find_demo
+from .profile import extract_file
+
+SECRETS = OUT_DIR / "secrets.toml"
+TTS_DIR = OUT_DIR / "tts"
+VOICE = "en-US-AndrewMultilingualNeural"   # picked by ear: the most natural free voice
+RATE = "+5%"
+FAST_RATE = "+20%"
+TTS_TRIES = 5            # only for a call that does not fit 6 s at RATE
+MAX_CALL_S = 6
+MIN_FREEZE_LEFT_S = 7       # a call that runs into the round hurts more than no call
+DEMO_WAIT_S = 2 * 3600
+INF_S = float("inf")
+MATCH_LEAD_S = 30 * 60      # a FACEIT match starts at most this long before its first live freezetime
+MATCH_MAX_S = 4 * 3600      # calls older than this are not part of the match that just ended
+CHANNEL_FILE = OUT_DIR / "channel.json"
+JSON_COLS = ("round_types", "slots", "utility", "decision_tree")
+
+
+def load_secrets() -> dict:
+    return tomllib.loads(SECRETS.read_text(encoding="utf-8")) if SECRETS.exists() else {}
+
+
+def load_strats(conn) -> list[dict]:
+    out = []
+    for r in conn.execute("SELECT * FROM strats"):
+        s = dict(r)
+        for c in JSON_COLS:
+            s[c] = json.loads(s[c]) if s[c] else None
+        out.append(s)
+    return out
+
+
+def load_stats(conn, map_name: str, side: str) -> dict:
+    return {(r["strat_id"], r["round_type"], r["party_size"]): (r["wins"], r["losses"])
+            for r in conn.execute("SELECT * FROM strat_stats WHERE map=? AND side=?", (map_name, side))}
+
+
+BUY_WORD = {"pistol": "Pistol", "eco": "Eco", "force": "Force buy", "full": "Full buy", "anti_eco": "Anti-eco"}
+
+
+def embed(strat: dict, rt: str, ft: gsi.Freezetime, note: str = "", why: str = "") -> discord.Embed:
+    e = discord.Embed(title=f"{BUY_WORD.get(rt, rt)} · {label(strat)}", description=cap(layout(strat)),
+                      color=0xE8A33D if ft.side == "T" else 0x4A90D9)
+    if why:
+        e.add_field(name="Buy", value=why, inline=False)
+    e.add_field(name="Positions", value="\n".join(f"**{sl['slot']}** · {sl['pos']}" for sl in strat["slots"]), inline=False)
+    if strat.get("utility"):
+        e.add_field(name="Utility", value=", ".join(strat["utility"]), inline=False)
+    if strat.get("prereq"):
+        e.add_field(name="Needs", value=strat["prereq"], inline=False)
+    e.set_footer(text=f"{ft.map} · round {ft.round_num} · {ft.side} · CT {ft.ct_score} : T {ft.t_score}" + (f" · {note}" if note else ""))
+    return e
+
+
+def mp3_seconds(path: Path) -> float:
+    return path.stat().st_size * 8 / 48000          # edge-tts writes 48 kbit/s CBR mono mp3
+
+
+NUM = ("", "one", "two", "three", "four", "five")
+_UTIL = re.compile(r"smoke|molly|flash|behind|last|flank|\bcross\b", re.I)
+
+
+def area(pos: str) -> str | None:
+    """Where a slot stands, as one callout ("long — pressures the corner" -> "long"); None for a utility-only slot."""
+    head = re.split(r" —|,| /| \+| \(", pos, maxsplit=1)[0].strip()
+    words = [w for w in head.split() if w.lower() not in ("upper", "second", "right")]
+    if "flank" in head:
+        return "flank"
+    if not words or _UTIL.search(head):
+        return None
+    if words[0] in ("A", "B"):
+        return "tunnels" if len(words) > 1 and words[1].lower() == "tunnels" else words[0]
+    return {"apartments": "apps"}.get(words[0].lower(), words[0].lower())
+
+
+def layout(strat: dict) -> str:
+    """"two long, one mid, one tunnels": how many go where, no names (the squad plays by spawn). A utility-only slot
+    ("flash over", "cross smoke") stands with the slot before it, or after it when it is first, so all five are said."""
+    areas = [area(sl["pos"]) for sl in strat["slots"]]
+    for i, a in enumerate(areas):
+        if a is None:
+            areas[i] = next((x for x in areas[i - 1::-1] if x), None) if i else None
+    for i, a in enumerate(areas):
+        if a is None:
+            areas[i] = next((x for x in areas[i + 1:] if x), None)
+    count: dict[str, int] = {}
+    for a in areas:
+        if a:
+            count[a] = count.get(a, 0) + 1
+    return ", ".join(f"{NUM[n]} {a}" for a, n in count.items())
+
+
+def cap(text: str) -> str:
+    return text[:1].upper() + text[1:]          # str.capitalize would lowercase "A" and "B"
+
+
+def label(strat: dict) -> str:
+    """Short spoken name: "House T default — the one we always run" -> "Default", "A split, long + cat" -> "A split"."""
+    name = re.split(r" —|,", strat["name"])[0].strip()
+    return re.sub(r"^House (T |CT )?(default|variant)", lambda m: m.group(2).capitalize(), name)
+
+
+def spoken(rt: str, strat: dict) -> str:
+    """The buy, the strat, then how many go where: "Force buy. Default. Two long, one mid, one cat, one tunnels"."""
+    buy, name = BUY_WORD.get(rt, rt), label(strat)
+    head = name if name.split()[0].lower() == buy.split()[0].lower() else f"{buy}. {name}"   # "Pistol B" says the buy
+    return ". ".join(x for x in (head, cap(layout(strat))) if x)
+
+
+def spoken_variants(strat: dict) -> list[str]:
+    """Every text a strat can be spoken with (a full-buy strat also serves anti-eco rounds)."""
+    rts = set(strat["round_types"]) | ({"anti_eco"} if "full" in strat["round_types"] else set())
+    return [spoken(rt, strat) for rt in sorted(rts)]
+
+
+async def tts_file(text: str, budget: float = MAX_CALL_S) -> Path:
+    """Cached mp3 of the call, trimmed to whole sentences that fit MAX_CALL_S (the embed keeps the full text).
+    The first freezetime of a strat pays ~1 s; warm_tts pays it at startup instead."""
+    import edge_tts
+
+    TTS_DIR.mkdir(parents=True, exist_ok=True)
+    final = TTS_DIR / f"{hashlib.sha1(f'{VOICE}{RATE}{budget}{text}'.encode()).hexdigest()[:16]}.mp3"
+    if final.exists():
+        return final
+    # too long: "jungle, two palace" (one is implied), then a little faster, and only then cut whole sentences
+    short = re.sub(r"(^|, |\. )[Oo]ne ", r"\1", text)
+    sents = [x.strip() for x in short.replace("\n", " ").split(". ") if x.strip()]
+    tries = [(text, RATE), (short, RATE), (short, FAST_RATE)] + [(". ".join(sents[:n]), RATE) for n in range(len(sents) - 1, 0, -1)]
+    tmp = final.with_suffix(f".{uuid.uuid4().hex[:8]}.part")   # warm-up and a live call may race on one text
+    for t, rate in dict.fromkeys(tries):
+        for attempt in range(TTS_TRIES):             # the service drops about a third of requests ("No audio received")
+            try:
+                await edge_tts.Communicate(t, VOICE, rate=rate).save(str(tmp))
+                break
+            except edge_tts.exceptions.NoAudioReceived:
+                if attempt == TTS_TRIES - 1:
+                    tmp.unlink(missing_ok=True)
+                    raise
+                await asyncio.sleep(attempt + 1)
+        if mp3_seconds(tmp) <= budget:
+            break
+    tmp.replace(final)                               # a first sentence over budget is cut by ffmpeg -t
+    return final
+
+
+class Caller(discord.Client):
+    def __init__(self, secrets: dict):
+        intents = discord.Intents.default()
+        intents.members = True
+        intents.voice_states = True
+        super().__init__(intents=intents)
+        self.tree = app_commands.CommandTree(self)
+        self.secrets = secrets
+        self.conn = connect()
+        self.playbook = json.loads(PLAYBOOK_PATH.read_text(encoding="utf-8"))
+        seed_strats(self.conn, self.playbook)          # playbook.json edits take effect on the next start
+        self.strats = load_strats(self.conn)
+        self.players = [dict(r) for r in self.conn.execute("SELECT * FROM players WHERE active=1")]
+        for p in self.players:
+            p["preferred_slots"] = json.loads(p["preferred_slots"] or "[]")
+            p["avoid_slots"] = json.loads(p["avoid_slots"] or "[]")
+        self.channel: discord.abc.Messageable | None = None
+        self.muted = False
+        self.override: str | None = None
+        self.history: list[dict] = []          # this half's calls
+        self.half_key: tuple | None = None
+        self.last: dict | None = None          # last call: ft, strat, rt, assignment, message
+        self.gsi_seen = False
+        self.skipped: set[str] = set()         # strats /skip threw out this round
+        self.rng = random.Random()
+        self._commands()
+
+    # ---------- roster ----------
+    def roster(self) -> list[dict]:
+        """Core players in the voice channel with the most core players (the bot's own channel when it is in one)."""
+        by_discord = {p["discord_id"]: p for p in self.players if p.get("discord_id") and p["is_core"]}
+        chans = [vc.channel for vc in self.voice_clients] or [c for g in self.guilds for c in g.voice_channels]
+        best: list[dict] = []
+        for ch in chans:
+            here = [by_discord[str(m.id)] for m in ch.members if str(m.id) in by_discord]
+            if len(here) > len(best):
+                best = here
+        return best[:5]
+
+    # ---------- the hot path ----------
+    async def on_freezetime(self, ft: gsi.Freezetime) -> None:
+        half = (ft.map, ft.side, ft.round_num <= economy.HALF)
+        if half != self.half_key:
+            self.half_key, self.history = half, []
+        self.skipped = set()
+        if not self.gsi_seen and self.channel:
+            self.gsi_seen = True
+            await self.channel.send(f"CS2 connected: {ft.map}, {ft.side}")
+        if self.muted or ft.round_num > 2 * economy.HALF:
+            return                                  # overtime money resets differently: off in v1
+        enemy = "CT" if ft.side == "T" else "T"
+        ours = economy.simulate(ft.round_wins, ft.side, ft.round_num, ft.planted)
+        if ft.my_money is not None:     # GSI shows only my wallet: I am one of five, the other four are estimated
+            ours = (ft.my_money + 4 * ours) / 5
+        theirs = economy.simulate(ft.round_wins, enemy, ft.round_num, ft.planted)
+        lost_with_plant = ft.side == "T" and (ft.round_num - 1) in ft.planted \
+            and not economy.won_last(ft.round_wins, ft.side, ft.round_num)
+        rt, why = economy.advise(ft.side, ft.round_num, ours, ft.loss_streak.get(ft.side, 0), theirs,
+                                 economy.won_last(ft.round_wins, enemy, ft.round_num), ft.ct_score, ft.t_score,
+                                 lost_with_plant, economy.won_last(ft.round_wins, ft.side, ft.round_num))
+        if ft.side == "T" and rt in ("eco", "force"):
+            why += ". Plant even if you lose: the plant money buys you a full buy next round"
+        note = f"est ${int(ours)} vs ${int(theirs)}" + (f" (me ${ft.my_money})" if ft.my_money is not None else "")
+        if self.override:
+            rt, why, self.override = self.override, "manual", None
+        await self.call(ft, rt, note, why)
+
+    async def call(self, ft: gsi.Freezetime, rt: str, note: str, why: str = "", exclude: frozenset = frozenset(),
+                   speak: bool = True) -> None:
+        players = self.roster()
+        party = len(players) or 5            # nobody in voice: assume the full five
+        ctx = {"map": ft.map, "side": ft.side, "round_type": rt, "party_size": party}
+        strat, used_rt = selector.select(self.strats, load_stats(self.conn, ft.map, ft.side), ctx, self.history,
+                                         self.playbook, self.rng, exclude)
+        if strat is None:                     # a map without strats still gets the buy
+            if speak:
+                asyncio.create_task(self.speak(BUY_WORD.get(rt, rt), self.deadline(ft)))
+            if self.channel:
+                await self.channel.send(f"**{BUY_WORD.get(rt, rt)}** · {why}\nNo strat for {ft.map} {ft.side}")
+            return
+        assignment = (selector.assign(strat, players, self.playbook["slots"]) if players
+                      else [(sl, None) for sl in strat["slots"]])   # nobody in voice: show the slots unassigned
+        self.history.append({"strat_id": strat["id"], "family": strat["family"]})
+        with self.conn:
+            cur = self.conn.execute(
+                "INSERT INTO calls (map, round_num, ct_score, t_score, side, round_type, strat_id, party_size, "
+                "assignment, called_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (ft.map, ft.round_num, ft.ct_score, ft.t_score, ft.side, used_rt, strat["id"], party,
+                 json.dumps({s["slot"] + ":" + s["pos"]: (p or {}).get("id") for s, p in assignment}),
+                 datetime.now(timezone.utc).isoformat()))
+        if exclude and self.last:                 # /skip replaces the call it skipped
+            self.conn.execute("DELETE FROM calls WHERE id=?", (self.last["call_id"],))
+        self.last = {"ft": ft, "strat": strat, "rt": rt, "assignment": assignment, "call_id": cur.lastrowid,
+                     "note": note, "why": why}
+        if speak:   # the buy word first ("Eco"), then the strat: the buy is decided before anyone moves
+            asyncio.create_task(self.speak(spoken(rt, strat), self.deadline(ft)))   # the money's buy, even on a fallback strat
+        if self.channel:
+            await self.channel.send(embed=embed(strat, rt, ft, note, why))
+
+    @staticmethod
+    def deadline(ft: gsi.Freezetime) -> float | None:
+        """Loop time when this freezetime ends, taken when the payload arrived."""
+        return None if ft.ends_in is None else asyncio.get_running_loop().time() + ft.ends_in
+
+    async def speak(self, text: str, deadline: float | None) -> None:
+        vc = next(iter(self.voice_clients), None)
+        left = lambda: INF_S if deadline is None else deadline - asyncio.get_running_loop().time()  # noqa: E731
+        if vc is None or left() < MIN_FREEZE_LEFT_S:
+            return
+        try:
+            path = await tts_file(text)
+        except Exception as e:  # noqa: BLE001 - the text call already went out
+            print(f"no voice for this call ({e})")
+            return
+        if left() < mp3_seconds(path):       # synthesis ate the freezetime: a call into the round hurts more
+            return
+        if vc.is_playing():
+            vc.stop()
+        exe = str(FFMPEG_EXE) if FFMPEG_EXE.exists() else "ffmpeg"
+        vc.play(discord.FFmpegPCMAudio(str(path), executable=exe, options=f"-t {MAX_CALL_S}"))
+
+    # ---------- after the match ----------
+    async def on_gameover(self, end: tuple) -> None:
+        self.half_key = None
+        since = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - MATCH_MAX_S, timezone.utc).isoformat()
+        first = self.conn.execute("SELECT min(called_at) FROM calls WHERE map=? AND faceit_match_id IS NULL "
+                                  "AND called_at >= ?", (end[0], since)).fetchone()[0]
+        if first and self.secrets.get("faceit_api_key"):     # from the DB, so a restart mid-match loses nothing
+            asyncio.create_task(self.close_match(end[0], datetime.fromisoformat(first).timestamp()))
+
+    async def close_match(self, map_name: str, first_call: float) -> None:
+        fc = Faceit(self.secrets["faceit_api_key"])
+        me = self.me_player()
+        if not me or not me.get("faceit_id"):
+            return
+        m = None
+        for _ in range(30):                       # FACEIT lists the match a little after it ends
+            got = await asyncio.to_thread(fc.latest_match, me["faceit_id"])
+            if got and got["map"] == map_name and (got["started_at"] or 0) >= first_call - MATCH_LEAD_S:
+                m = got
+                break
+            await asyncio.sleep(60)
+        if not m:
+            if self.channel:
+                await self.channel.send(f"Could not find the FACEIT match on {map_name}; calls were not paired")
+            return
+        since = datetime.fromtimestamp(m["started_at"] or first_call, timezone.utc).isoformat()
+        with self.conn:
+            self.conn.execute("UPDATE calls SET faceit_match_id=? WHERE map=? AND faceit_match_id IS NULL "
+                              "AND called_at >= ?", (m["match_id"], map_name, since))
+        demo, waited = None, 0
+        while demo is None and waited < DEMO_WAIT_S:
+            demo = find_demo(m["match_id"], self.demo_folders())
+            if demo is None:
+                await asyncio.sleep(60)
+                waited += 60
+        if self.channel is None:
+            return
+        if demo is None:
+            await self.channel.send(f"No demo for {m['match_id']} yet. Save it in Downloads, then /join_demo")
+            return
+        await self.report(m["match_id"], demo)
+
+    def demo_folders(self) -> list[Path]:
+        """secrets.toml demo_folders, then the app's watch folder (where FACEIT downloads land)."""
+        watch = app_config.load().get("watch_folder")
+        return [Path(f) for f in self.secrets.get("demo_folders", [])] + ([Path(watch)] if watch else [])
+
+    def me_player(self) -> dict | None:
+        sid = self.last["ft"].steamid if self.last else None
+        return next((p for p in self.players if p["steam_id64"] == sid), None)
+
+    async def report(self, match_id: str, demo: Path) -> None:
+        squad = {p["steam_id64"] for p in self.players if p["is_core"]}
+        parsed = await asyncio.to_thread(extract_file, demo, squad)      # parse off the loop, write on it
+        n = join.join_parsed(self.conn, match_id, demo, parsed)
+        self.strats = load_strats(self.conn)
+        rows = self.conn.execute("SELECT s.name, c.outcome FROM calls c JOIN strats s ON s.id=c.strat_id "
+                                 "WHERE c.faceit_match_id=? ORDER BY c.round_num", (match_id,)).fetchall()
+        wins = sum(r["outcome"] == "win" for r in rows)
+        await self.channel.send(f"Match {match_id}: {n} calls paired with the demo, {wins}/{len(rows)} rounds won.")
+        for s in join.suggestions(self.conn):
+            await self.channel.send(s["text"], view=Suggestion(self, s["strat_id"]))
+
+    # ---------- discord ----------
+    async def setup_hook(self) -> None:
+        token = gsi.write_cfg(Path(self.secrets["cs2_cfg_dir"])) if self.secrets.get("cs2_cfg_dir") else None
+        if token is None and gsi.DEFAULT_CS2_CFG.is_dir():
+            token = gsi.write_cfg(gsi.DEFAULT_CS2_CFG)
+        if token is None:
+            print("CS2 cfg folder not found: set cs2_cfg_dir in secrets.toml")
+            token = "unset"
+        import uvicorn
+        from fastapi import FastAPI
+
+        app = FastAPI()
+        app.include_router(gsi.router(token, self.on_freezetime, self.on_gameover))
+        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=gsi.PORT, log_level="warning"))
+        asyncio.create_task(server.serve())
+        asyncio.create_task(self.warm_tts())
+
+    async def warm_tts(self) -> None:
+        texts = [t for s in self.strats for t in spoken_variants(s)]    # ~250 clips, cached on disk after the first run
+        failed = 0
+        for text in texts:
+            try:
+                await tts_file(text)
+                failed = 0
+            except Exception as e:  # noqa: BLE001 - one dropped clip is made again live
+                failed += 1
+                if failed >= 5:                      # offline: calls still go out as text
+                    print(f"TTS unavailable ({e}); calls will be text only until it comes back")
+                    return
+        print(f"voice ready: {len(texts)} calls")
+
+    async def on_ready(self) -> None:
+        if self.channel is None and CHANNEL_FILE.exists():     # last /join's channel, so a restart needs no /join
+            self.channel = self.get_channel(json.loads(CHANNEL_FILE.read_text(encoding="utf-8"))["channel_id"])
+        for g in self.guilds:
+            self.tree.copy_global_to(guild=g)
+            await self.tree.sync(guild=g)
+        print(f"strat caller online as {self.user} in {len(self.guilds)} server(s); GSI on 127.0.0.1:{gsi.PORT}")
+
+    async def on_guild_join(self, g: discord.Guild) -> None:
+        self.tree.copy_global_to(guild=g)
+        await self.tree.sync(guild=g)
+
+    def _commands(self) -> None:
+        t = self.tree
+
+        @t.command(description="Join your voice channel and post calls here")
+        async def join(i: discord.Interaction):
+            self.remember(i.channel)
+            ch = getattr(i.user, "voice", None) and i.user.voice.channel
+            if ch is None:
+                await i.response.send_message("Join a voice channel first", ephemeral=True)
+                return
+            if i.guild.voice_client:
+                await i.guild.voice_client.move_to(ch)
+            else:
+                await ch.connect()
+            await i.response.send_message(f"In {ch.name}. Calls go to this channel.")
+
+        @t.command(description="Leave the voice channel")
+        async def leave(i: discord.Interaction):
+            if i.guild.voice_client:
+                await i.guild.voice_client.disconnect()
+            await i.response.send_message("Left")
+
+        def override(rt: str):
+            async def cb(i: discord.Interaction):
+                self.override = rt
+                await i.response.send_message(f"Next round: {BUY_WORD[rt]}")
+            t.command(name=rt, description=f"Next round is {BUY_WORD[rt]}, whatever the money estimate says")(cb)
+
+        for rt in ("eco", "force", "full"):
+            override(rt)
+
+        @t.command(description="Repeat the last call (text)")
+        async def again(i: discord.Interaction):
+            if not self.last:
+                await i.response.send_message("No call yet", ephemeral=True)
+                return
+            L = self.last
+            await i.response.send_message(embed=embed(L["strat"], L["rt"], L["ft"], L["note"], L["why"]))
+
+        @t.command(description="Drop this strat and pick another")
+        async def skip(i: discord.Interaction):
+            if not self.last:
+                await i.response.send_message("Nothing to skip", ephemeral=True)
+                return
+            await i.response.send_message("Picking another")
+            L = self.last
+            self.history.pop()
+            self.skipped.add(L["strat"]["id"])
+            await self.call(L["ft"], L["rt"], L["note"], L["why"], exclude=frozenset(self.skipped), speak=False)
+
+        @t.command(description="Mute the calls")
+        async def off(i: discord.Interaction):
+            self.muted = True
+            await i.response.send_message("Muted")
+
+        @t.command(description="Unmute the calls")
+        async def on(i: discord.Interaction):
+            self.muted = False
+            self.remember(i.channel)
+            await i.response.send_message("Back on")
+
+        @t.command(description="Win rate per strat")
+        @app_commands.describe(map_name="de_dust2, de_inferno, ...")
+        async def stats(i: discord.Interaction, map_name: str):
+            rows = [r for r in join.strat_table(self.conn, map_name) if r["w"] + r["l"]][:15]
+            text = "\n".join(f"{r['side']} {r['name']}: {r['w']}/{r['w'] + r['l']}" for r in rows) or "No data yet"
+            await i.response.send_message(f"**{map_name}**\n{text}")
+
+        @t.command(description="Pair a match's demo with its calls by hand")
+        async def join_demo(i: discord.Interaction, match_id: str):
+            demo = find_demo(match_id, self.demo_folders())
+            if demo is None:
+                await i.response.send_message("Demo not found in the demo folders", ephemeral=True)
+                return
+            self.channel = self.channel or i.channel
+            await i.response.send_message(f"Pairing {demo.name}")
+            await self.report(match_id, demo)
+
+
+class Suggestion(discord.ui.View):
+    def __init__(self, bot: Caller, strat_id: str):
+        super().__init__(timeout=None)
+        self.bot, self.strat_id = bot, strat_id
+
+    @discord.ui.button(label="Turn off", style=discord.ButtonStyle.danger)
+    async def approve(self, i: discord.Interaction, _):
+        with self.bot.conn:
+            self.bot.conn.execute("UPDATE strats SET enabled=0 WHERE id=?", (self.strat_id,))
+        self.bot.strats = load_strats(self.bot.conn)
+        await i.response.edit_message(content=f"{i.message.content}\n✔ turned off", view=None)
+
+    @discord.ui.button(label="Keep", style=discord.ButtonStyle.secondary)
+    async def reject(self, i: discord.Interaction, _):
+        await i.response.edit_message(content=f"{i.message.content}\n✖ kept", view=None)
+
+
+def main() -> None:
+    secrets = load_secrets()
+    if not secrets.get("discord_bot_token"):
+        raise SystemExit(f"no discord_bot_token in {SECRETS}")
+    Caller(secrets).run(secrets["discord_bot_token"])

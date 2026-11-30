@@ -54,6 +54,7 @@
     <button role="tab" class="lib-tab" id="tab-matches" aria-selected="true" aria-controls="view-matches">Matches <span class="lib-tab-n" id="match-count"></span></button>
     <button role="tab" class="lib-tab" id="tab-clips" aria-selected="false" aria-controls="view-clips">Highlights <span class="lib-tab-n" id="clip-count"></span></button>
     <button role="tab" class="lib-tab" id="tab-squad" aria-selected="false" aria-controls="view-squad">Squad <span class="lib-tab-n" id="squad-count"></span></button>
+    <button role="tab" class="lib-tab" id="tab-bot" aria-selected="false" aria-controls="view-bot">Strat caller</button>
   </nav>
   <div id="view-matches" role="tabpanel" aria-labelledby="tab-matches">
     <div class="section-head">
@@ -103,7 +104,35 @@
       <button id="sq-add">+ Add a teammate</button>
       <span class="spacer"></span>
       <span class="muted" id="sq-msg" role="status" aria-live="polite"></span>
-      <button class="primary" id="sq-save">Save squad</button>
+      <button class="primary" id="sq-save" disabled>Save squad</button>
+    </div>
+  </div>
+  <div id="view-bot" role="tabpanel" aria-labelledby="tab-bot" hidden>
+    <div class="section-head">
+      <h2>Strat caller</h2>
+      <span class="muted hint-inline">The Discord bot that calls a strat every freezetime, learned from your demos</span>
+      <span class="spacer"></span>
+      <span class="badge" id="bot-state" role="status">…</span>
+      <button class="small primary" id="bot-toggle" disabled>Start bot</button>
+    </div>
+    <div class="dropzone" id="bot-drop" role="button" tabindex="0" aria-label="Add demos for the strat caller">
+      <div class="dz-icon"><svg class="i" aria-hidden="true"><use href="#i-upload"/></svg></div>
+      <div class="dz-text"><h2>Drop your FACEIT demos here</h2>
+        <p>The bot learns who plays which role and where you stand. Keep the FACEIT file names: the match id in them pairs each call with its round.</p></div>
+      <div class="formats"><span class="badge">.dem.zst</span><span class="badge">.dem</span></div>
+      <input type="file" id="bot-file" multiple accept=".dem,.zst" style="display:none" aria-label="Choose demo files">
+      <div class="uploads" id="bot-uploads" aria-live="polite"></div>
+    </div>
+    <p class="muted bot-job" id="bot-job" role="status" aria-live="polite"></p>
+    <div class="bot-grid">
+      <section class="card scoreboard bot-wide" aria-label="Players">
+        <div class="sb-head"><strong>Players</strong><span class="muted" id="bot-sum"></span><span class="spacer"></span>
+          <select id="bot-map" aria-label="Spots on map"></select></div>
+        <table id="bot-players"></table>
+      </section>
+      <section class="card scoreboard" aria-label="Maps"><div class="sb-head"><strong>How you play each map</strong></div><table id="bot-maps"></table></section>
+      <section class="card scoreboard" aria-label="Strats"><div class="sb-head"><strong>Strats called</strong><span class="muted" id="bot-calls"></span></div><table id="bot-strats"></table></section>
+      <details class="card scoreboard bot-wide"><summary class="sb-head">Bot log</summary><pre class="bot-log" id="bot-log"></pre></details>
     </div>
   </div>
 </main>
@@ -292,6 +321,7 @@
 <script src="/js/clips.js"></script>
 <script src="/js/import.js"></script>
 <script src="/js/squad.js"></script>
+<script src="/js/bot.js"></script>
 <script src="/js/songs.js"></script>
 </body>
 </html>

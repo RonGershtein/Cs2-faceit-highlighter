@@ -1101,4 +1101,7 @@ def favicon():
     return FileResponse(Path(__file__).resolve().parent.parent / "assets" / "icon.ico")
 
 
+from strat_caller.web import router as strat_caller_router  # noqa: E402 - the Strat caller tab
+
+app.include_router(strat_caller_router)
 app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="static")

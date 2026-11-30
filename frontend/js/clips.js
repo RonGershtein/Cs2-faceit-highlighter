@@ -11,24 +11,31 @@
   let killMin = 0, favOnly = false;   // killMin: exactly that many kills; with both: those plays plus the favorites
 
   // ---- tabs ---------------------------------------------------------------------------------------
-  const TABS = { matches: ['tab-matches', 'view-matches'], highlights: ['tab-clips', 'view-clips'], squad: ['tab-squad', 'view-squad'] };
+  const TABS = { matches: ['tab-matches', 'view-matches'], highlights: ['tab-clips', 'view-clips'], squad: ['tab-squad', 'view-squad'], bot: ['tab-bot', 'view-bot'] };
   function showTab(name) {
     if (!TABS[name]) name = 'matches';
-    for (const [k, [tab, view]] of Object.entries(TABS)) { $(tab).setAttribute('aria-selected', String(k === name)); $(view).hidden = k !== name; }
+    for (const [k, [tab, view]] of Object.entries(TABS)) { $(tab).setAttribute('aria-selected', String(k === name)); $(tab).tabIndex = k === name ? 0 : -1; $(view).hidden = k !== name; }
     const clipsOn = name === 'highlights';
     $('tray').hidden = !(clipsOn && picking);
     if (clipsOn) load();
     if (name === 'squad') document.dispatchEvent(new Event('squad-tab'));
+    document.dispatchEvent(new CustomEvent('bot-tab', { detail: name === 'bot' }));
     history.replaceState(null, '', name === 'matches' ? location.pathname : '#' + name);
   }
-  $('tab-matches').onclick = () => showTab('matches');
-  $('tab-clips').onclick = () => showTab('highlights');
-  $('tab-squad').onclick = () => showTab('squad');
-  document.querySelector('.lib-tabs').addEventListener('keydown', (e) => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    const order = ['tab-matches', 'tab-clips', 'tab-squad'];
+  const tabRow = document.querySelector('.lib-tabs');
+  const reveal = () => { if (tabRow.getBoundingClientRect().top > innerHeight / 2) tabRow.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+  const go = (name) => { showTab(name); reveal(); };   // a picked tab's content would start below the fold
+  $('tab-matches').onclick = () => go('matches');
+  $('tab-clips').onclick = () => go('highlights');
+  $('tab-squad').onclick = () => go('squad');
+  $('tab-bot').onclick = () => go('bot');
+  tabRow.addEventListener('keydown', (e) => {
+    const order = ['tab-matches', 'tab-clips', 'tab-squad', 'tab-bot'];
     const i = order.indexOf(document.activeElement.id); if (i < 0) return;
-    const next = $(order[(i + (e.key === 'ArrowRight' ? 1 : order.length - 1)) % order.length]);
+    const j = { ArrowRight: i + 1, ArrowLeft: i + order.length - 1, Home: 0, End: order.length - 1 }[e.key];
+    if (j === undefined) return;
+    e.preventDefault();
+    const next = $(order[j % order.length]);
     next.focus(); next.click();
   });
 
@@ -400,6 +407,6 @@
   startMontagePoll();   // picks up a montage that is still being made
 
   // first paint: the Highlights tab when the URL asks for it, and the count on the tab either way
-  if (location.hash === '#highlights' || location.hash === '#squad') showTab(location.hash.slice(1));
-  else API.clips().then(c => { if (!loaded) { clips = c; $('clip-count').textContent = c.length ? String(c.length) : ''; } document.dispatchEvent(new CustomEvent('clips', { detail: c })); }).catch(() => {});
+  if (['#highlights', '#squad', '#bot'].includes(location.hash)) go(location.hash.slice(1));
+  else { showTab('matches'); API.clips().then(c => { if (!loaded) { clips = c; $('clip-count').textContent = c.length ? String(c.length) : ''; } document.dispatchEvent(new CustomEvent('clips', { detail: c })); }).catch(() => {}); }
 })();
