@@ -269,7 +269,9 @@ It names places, not players, so whoever spawns closest takes the spot. All five
   after a lost pistol round (in the squad's demos 4/11 forces won round 2 against 2/35 ecos), on the last round of a
   half and on the enemy's match point, otherwise an eco or a double eco. A team that won the last round rebuys full
   on little money, because it keeps its rifles. A lost T round with the bomb planted pays more, and the bot counts it.
-- **The strat**, from `strat_caller/playbook.json`: the house default most of the time (70% until it has 30 rounds of
+- **On CT, the money only.** You play your default every round, so the call is your buy and what the T side will
+  probably buy: "Full buy. They're probably on an eco."
+- **The T strat**, from `strat_caller/playbook.json`: the house default most of the time (70% until it has 30 rounds of
   results), plus the 3 alternatives with the best record so far.
 
 **Setup (once)**

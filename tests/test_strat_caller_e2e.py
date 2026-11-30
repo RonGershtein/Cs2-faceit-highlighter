@@ -106,3 +106,35 @@ def test_half_called_then_joined(tmp_path, monkeypatch):
     assert titles[5] == "Full buy"                                                  # round 6, after a won round 5
     assert titles[4] == "Anti-eco"                                                 # won round 4, they are broke
     assert any("Match 1-abc" in str(m) for m in sent)
+
+
+def test_ct_half_calls_money_not_strats(tmp_path, monkeypatch):
+    conn = db.connect(tmp_path / "strats.db")
+    monkeypatch.setattr(bot, "connect", lambda: conn)
+    caller = bot.Caller({})
+    caller.channel = Channel()
+
+    def ft(n, wins, ct, t):
+        return gsi.parse({**body(n, t, ct, wins), "player": {"steamid": ME, "team": "CT", "state": {}}})
+
+    async def run():
+        wins = {str(r): ("t_win_elimination" if r % 2 else "ct_win_elimination") for r in range(1, 13)}   # 6-6
+        await caller.on_freezetime(ft(13, wins, 6, 6))                     # CT pistol (team_ct is us now)
+        wins["13"] = "ct_win_elimination"
+        await caller.on_freezetime(ft(14, wins, 7, 6))                     # we won the pistol: they are broke
+        wins["14"] = "t_win_bomb"
+        await caller.on_freezetime(ft(15, wins, 7, 7))
+
+    asyncio.run(run())
+    titles = [m.title for m in caller.channel.sent if isinstance(m, discord.Embed)]
+    assert titles[0] == "Pistol round."
+    assert titles[1] == "Full buy. They're probably on an eco."
+    assert titles[2].endswith("They're probably on a full buy.")       # they won round 14: they rebuy
+    assert conn.execute("SELECT count(*) FROM calls").fetchone()[0] == 0  # no strat calls on CT
+
+
+def test_ct_call_words():
+    assert bot.ct_call("anti_eco", "eco") == "Full buy. They're probably on an eco."
+    assert bot.ct_call("eco", "full") == "Eco. They're probably on a full buy."
+    assert economy.expect(900, False, 12, 4, 7) == "force"            # last round of the half: nobody saves
+    assert economy.expect(900, False, 8, 4, 7) == "eco"

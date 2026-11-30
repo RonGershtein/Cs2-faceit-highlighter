@@ -134,6 +134,20 @@ def spoken(rt: str, strat: dict) -> str:
     return ". ".join(x for x in (head, cap(layout(strat))) if x)
 
 
+THEIR_BUY = {"eco": "an eco", "force": "a force buy", "full": "a full buy"}
+
+
+def ct_call(rt: str, their: str) -> str:
+    """CT plays its default every round, so the call is the money: "Full buy. They're probably on an eco"."""
+    if rt == "pistol":
+        return "Pistol round."
+    ours = BUY_WORD["full"] if rt == "anti_eco" else BUY_WORD.get(rt, rt)
+    return f"{ours}. They're probably on {THEIR_BUY[their]}."
+
+
+CT_CALLS = sorted({ct_call(rt, th) for rt in ("pistol", "eco", "force", "full", "anti_eco") for th in THEIR_BUY})
+
+
 def spoken_variants(strat: dict) -> list[str]:
     """Every text a strat can be spoken with (a full-buy strat also serves anti-eco rounds)."""
     rts = set(strat["round_types"]) | ({"anti_eco"} if "full" in strat["round_types"] else set())
@@ -193,6 +207,8 @@ class Caller(discord.Client):
         self.half_key: tuple | None = None
         self.last: dict | None = None          # last call: ft, strat, rt, assignment, message
         self.gsi_seen = False
+        self.last_ft: gsi.Freezetime | None = None
+        self.last_embed: discord.Embed | None = None
         self.skipped: set[str] = set()         # strats /skip threw out this round
         self.rng = random.Random()
         self._commands()
@@ -215,6 +231,7 @@ class Caller(discord.Client):
         if half != self.half_key:
             self.half_key, self.history = half, []
         self.skipped = set()
+        self.last_ft = ft
         if not self.gsi_seen and self.channel:
             self.gsi_seen = True
             await self.channel.send(f"CS2 connected: {ft.map}, {ft.side}")
@@ -235,7 +252,25 @@ class Caller(discord.Client):
         note = f"est ${int(ours)} vs ${int(theirs)}" + (f" (me ${ft.my_money})" if ft.my_money is not None else "")
         if self.override:
             rt, why, self.override = self.override, "manual", None
+        if ft.side == "CT":
+            mine, theirs_score = (ft.ct_score, ft.t_score)
+            their = economy.expect(theirs, economy.won_last(ft.round_wins, enemy, ft.round_num), ft.round_num,
+                                   theirs_score, mine)
+            await self.call_ct(ft, rt, their, note, why)
+            return
         await self.call(ft, rt, note, why)
+
+    async def call_ct(self, ft: gsi.Freezetime, rt: str, their: str, note: str, why: str) -> None:
+        text = ct_call(rt, their)
+        self.last = None                            # /skip has no strat to replace on CT
+        asyncio.create_task(self.speak(text, self.deadline(ft)))
+        e = discord.Embed(title=text, color=0x4A90D9)
+        if why and rt != "pistol":
+            e.add_field(name="Buy", value=why, inline=False)
+        e.set_footer(text=f"{ft.map} · round {ft.round_num} · CT · CT {ft.ct_score} : T {ft.t_score} · {note}")
+        self.last_embed = e
+        if self.channel:
+            await self.channel.send(embed=e)
 
     async def call(self, ft: gsi.Freezetime, rt: str, note: str, why: str = "", exclude: frozenset = frozenset(),
                    speak: bool = True) -> None:
@@ -266,8 +301,9 @@ class Caller(discord.Client):
                      "note": note, "why": why}
         if speak:   # the buy word first ("Eco"), then the strat: the buy is decided before anyone moves
             asyncio.create_task(self.speak(spoken(rt, strat), self.deadline(ft)))   # the money's buy, even on a fallback strat
+        self.last_embed = embed(strat, rt, ft, note, why)
         if self.channel:
-            await self.channel.send(embed=embed(strat, rt, ft, note, why))
+            await self.channel.send(embed=self.last_embed)
 
     @staticmethod
     def deadline(ft: gsi.Freezetime) -> float | None:
@@ -339,7 +375,7 @@ class Caller(discord.Client):
         return [Path(f) for f in self.secrets.get("demo_folders", [])] + ([Path(watch)] if watch else [])
 
     def me_player(self) -> dict | None:
-        sid = self.last["ft"].steamid if self.last else None
+        sid = self.last_ft.steamid if self.last_ft else None
         return next((p for p in self.players if p["steam_id64"] == sid), None)
 
     async def report(self, match_id: str, demo: Path) -> None:
@@ -372,18 +408,19 @@ class Caller(discord.Client):
         asyncio.create_task(self.warm_tts())
 
     async def warm_tts(self) -> None:
-        texts = [t for s in self.strats for t in spoken_variants(s)]    # ~250 clips, cached on disk after the first run
-        failed = 0
-        for text in texts:
-            try:
-                await tts_file(text)
-                failed = 0
-            except Exception as e:  # noqa: BLE001 - one dropped clip is made again live
-                failed += 1
-                if failed >= 5:                      # offline: calls still go out as text
-                    print(f"TTS unavailable ({e}); calls will be text only until it comes back")
-                    return
-        print(f"voice ready: {len(texts)} calls")
+        texts = [t for s in self.strats if s["side"] == "T" for t in spoken_variants(s)] + CT_CALLS   # cached on disk
+        gate, failed = asyncio.Semaphore(4), []               # 4 at a time: one by one took an hour with the retries
+
+        async def one(text: str) -> None:
+            async with gate:
+                try:
+                    await tts_file(text)
+                except Exception as e:  # noqa: BLE001 - a dropped clip is made again live
+                    failed.append(e)
+
+        await asyncio.gather(*(one(t) for t in texts))
+        print(f"voice ready: {len(texts) - len(failed)}/{len(texts)} calls"
+              + (f" ({failed[-1]}; the rest are made live)" if failed else ""))
 
     async def on_ready(self) -> None:
         if self.channel is None and CHANNEL_FILE.exists():     # last /join's channel, so a restart needs no /join
@@ -430,16 +467,15 @@ class Caller(discord.Client):
 
         @t.command(description="Repeat the last call (text)")
         async def again(i: discord.Interaction):
-            if not self.last:
+            if not self.last_embed:
                 await i.response.send_message("No call yet", ephemeral=True)
                 return
-            L = self.last
-            await i.response.send_message(embed=embed(L["strat"], L["rt"], L["ft"], L["note"], L["why"]))
+            await i.response.send_message(embed=self.last_embed)
 
         @t.command(description="Drop this strat and pick another")
         async def skip(i: discord.Interaction):
             if not self.last:
-                await i.response.send_message("Nothing to skip", ephemeral=True)
+                await i.response.send_message("Nothing to skip (on CT there is no strat)", ephemeral=True)
                 return
             await i.response.send_message("Picking another")
             L = self.last

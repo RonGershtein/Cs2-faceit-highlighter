@@ -85,6 +85,15 @@ def round_type(round_wins: dict, side: str, round_num: int, my_money: int | None
     return rt, ours, theirs
 
 
+def expect(money: float, won_last: bool, round_num: int, their_score: int, our_score: int) -> str:
+    """What the other team will probably buy: eco / force / full. Nobody saves on the last round of a half or when
+    the round can end the match."""
+    rt = buy(money, won_last)
+    if rt == "eco" and (round_num in (HALF, 2 * HALF) or HALF in (their_score, our_score)):
+        return "force"
+    return rt
+
+
 # ---------- the buy call (what pros decide in freezetime) ----------
 # Money a player needs for a real full buy: rifle + kevlar/helmet + util (+ kit on CT). On the demos the median
 # full-buy loadout was worth $4766 on T and $5290 on CT (carried guns included), so these are the floors.
