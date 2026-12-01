@@ -80,6 +80,9 @@ def parse(payload: dict) -> Freezetime | None:
         return None
     if pl.get("steamid") != me or pl.get("team") not in ("T", "CT"):
         return None                           # spectating someone else: no reliable side
+    kinds = {w.get("type") for w in (pl.get("weapons") or {}).values()}
+    if kinds and kinds <= {"Knife", "C4"}:
+        return None                           # FACEIT's knife round: every real round starts with a pistol
     ct, t = m.get("team_ct") or {}, m.get("team_t") or {}
     try:
         ends = float(pc["phase_ends_in"]) if pc.get("phase") == "freezetime" else None
@@ -130,6 +133,8 @@ def router(token: str, on_freezetime, on_gameover):
         m, rnd = payload.get("map") or {}, payload.get("round") or {}
         if rnd.get("bomb") == "planted" and m.get("name") and m.get("phase") == "live":
             planted.setdefault(m["name"], set()).add(int(m.get("round", 0)) + 1)
+        if rnd.get("phase") == "over":
+            once.last = None                      # a restart (after the knife round) replays 0:0, call it again
         ft = once(parse(payload))
         if ft:
             if ft.round_num == 1:

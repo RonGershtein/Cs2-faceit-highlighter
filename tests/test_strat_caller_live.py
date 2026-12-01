@@ -230,3 +230,27 @@ def test_every_call_counts_every_slot():
     by = {s["id"]: s for s in pb["strats"]}
     assert bot.layout(by["d2_t_split_a"]) == "three cat, two long"
     assert bot.layout(by["d2_t_rush_b"]) == "four tunnels, one long"
+
+
+def test_knife_round_is_skipped_and_the_restart_is_called():
+    seen = []
+
+    async def on_ft(ft):
+        seen.append(ft.round_num)
+
+    async def on_end(e):
+        pass
+
+    def knife(p, kinds):
+        p["player"]["weapons"] = {f"weapon_{i}": {"type": k} for i, k in enumerate(kinds)}
+        return p
+
+    app = FastAPI()
+    app.include_router(gsi.router("tok", on_ft, on_end))
+    c = TestClient(app)
+    first = lambda kinds, **kw: knife(payload(ct=0, t=0, **kw), kinds)   # noqa: E731
+    c.post("/gsi", json=first(["Knife"]))                                 # knife round freezetime: no call
+    c.post("/gsi", json=first(["Knife"], phase="over"))                  # knife round over, FACEIT restarts at 0:0
+    c.post("/gsi", json=first(["Knife", "Pistol"]))                       # the real pistol round
+    c.post("/gsi", json=first(["Knife", "Pistol"]))                       # same freezetime again: once
+    assert seen == [1]
