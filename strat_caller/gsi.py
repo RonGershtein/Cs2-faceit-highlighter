@@ -11,6 +11,8 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 
+from .economy import HALF
+
 CFG_NAME = "gamestate_integration_stratcaller.cfg"
 DEFAULT_CS2_CFG = Path("C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/game/csgo/cfg")
 PORT = 3000
@@ -27,6 +29,7 @@ CFG_TEMPLATE = """"stratcaller"
   {{
     "provider"            "1"
     "map"                 "1"
+    "map_round_wins"      "1"
     "round"               "1"
     "player_id"           "1"
     "player_state"        "1"
@@ -118,12 +121,27 @@ def gameover(payload: dict) -> tuple | None:
     return (m["name"], int((m.get("team_ct") or {}).get("score", 0)), int((m.get("team_t") or {}).get("score", 0)))
 
 
+def infer_wins(wins: dict, prev: tuple | None, ft: Freezetime) -> dict:
+    """Add the last round's winner to `wins` from the score change since the previous freezetime (how it ended is
+    unknown: elimination). At the half the teams swap, so the old T score is now team_ct's."""
+    if prev and prev[0] == ft.round_num - 1:
+        n, ct, t = prev
+        swapped = ft.round_num == HALF + 1
+        if ft.ct_score > (t if swapped else ct):
+            wins[str(n)] = ("t" if swapped else "ct") + "_win_elimination"
+        elif ft.t_score > (ct if swapped else t):
+            wins[str(n)] = ("ct" if swapped else "t") + "_win_elimination"
+    return dict(wins)
+
+
 def router(token: str, on_freezetime, on_gameover):
     """FastAPI router for POST /gsi. Each handler is awaited once per new freezetime / map end."""
     r = APIRouter()
     once = Debounce()
     last_end: list = [None]
     planted: dict[str, set[int]] = {}             # map -> rounds with a plant, seen live (GSI shows round.bomb)
+    inferred: dict[str, dict] = {}                # map -> round_wins rebuilt from score changes
+    prev: dict[str, tuple] = {}                   # map -> (round_num, ct_score, t_score) of the last freezetime
 
     @r.post("/gsi")
     async def gsi(request: Request):
@@ -138,7 +156,10 @@ def router(token: str, on_freezetime, on_gameover):
         ft = once(parse(payload))
         if ft:
             if ft.round_num == 1:
-                planted[ft.map] = set()           # a new match on this map
+                planted[ft.map], inferred[ft.map] = set(), {}   # a new match on this map
+            if not ft.round_wins:                 # cfg written before map_round_wins, CS2 not restarted since
+                ft = replace(ft, round_wins=infer_wins(inferred.setdefault(ft.map, {}), prev.get(ft.map), ft))
+            prev[ft.map] = (ft.round_num, ft.ct_score, ft.t_score)
             await on_freezetime(replace(ft, planted=frozenset(planted.get(ft.map, ()))))
         end = gameover(payload)
         if end and end != last_end[0]:

@@ -239,8 +239,10 @@ class Caller(discord.Client):
             return                                  # overtime money resets differently: off in v1
         enemy = "CT" if ft.side == "T" else "T"
         ours = economy.simulate(ft.round_wins, ft.side, ft.round_num, ft.planted)
+        first = 1 if ft.round_num <= economy.HALF else economy.HALF + 1
+        blind = any(str(r) not in ft.round_wins for r in range(first, ft.round_num))   # joined mid-half
         if ft.my_money is not None:     # GSI shows only my wallet: I am one of five, the other four are estimated
-            ours = (ft.my_money + 4 * ours) / 5
+            ours = float(ft.my_money) if blind else (ft.my_money + 4 * ours) / 5
         theirs = economy.simulate(ft.round_wins, enemy, ft.round_num, ft.planted)
         lost_with_plant = ft.side == "T" and (ft.round_num - 1) in ft.planted \
             and not economy.won_last(ft.round_wins, ft.side, ft.round_num)

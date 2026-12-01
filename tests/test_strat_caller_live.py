@@ -254,3 +254,29 @@ def test_knife_round_is_skipped_and_the_restart_is_called():
     c.post("/gsi", json=first(["Knife", "Pistol"]))                       # the real pistol round
     c.post("/gsi", json=first(["Knife", "Pistol"]))                       # same freezetime again: once
     assert seen == [1]
+
+
+def test_round_wins_inferred_from_scores_when_cs2_sends_none():
+    seen = []
+
+    async def on_ft(ft):
+        seen.append(ft.round_wins)
+
+    async def on_end(e):
+        pass
+
+    app = FastAPI()
+    app.include_router(gsi.router("tok", on_ft, on_end))
+    c = TestClient(app)
+
+    def bare(ct, t):
+        p = payload(ct=ct, t=t, team="CT")
+        del p["map"]["round_wins"]
+        return p
+
+    for ct, t in ((0, 0), (1, 0), (2, 0), (2, 1)):
+        c.post("/gsi", json=bare(ct, t))
+    assert seen[-1] == {"1": "ct_win_elimination", "2": "ct_win_elimination", "3": "t_win_elimination"}
+    assert "map_round_wins" in gsi.CFG_TEMPLATE
+    wins = gsi.infer_wins({}, (12, 5, 6), gsi.parse(payload(ct=7, t=5)))   # half swap: old T (6) won round 12
+    assert wins == {"12": "t_win_elimination"}
