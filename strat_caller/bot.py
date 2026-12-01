@@ -12,6 +12,7 @@ import json
 import random
 import re
 import tomllib
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,7 +34,8 @@ VOICE = "en-US-AndrewMultilingualNeural"   # picked by ear: the most natural fre
 RATE = "-10%"
 FAST_RATE = "+5%"
 TTS_TRIES = 5            # only for a call that does not fit MAX_CALL_S at RATE
-MAX_CALL_S = 8
+MAX_CALL_S = 12        # the whole call, slowly: a long call beats a cut one
+LEAD_IN_MS = 400         # Discord listeners lose the first few hundred ms after silence: start each call with a gap
 MIN_FREEZE_LEFT_S = 7       # a call that runs into the round hurts more than no call
 DEMO_WAIT_S = 2 * 3600
 INF_S = float("inf")
@@ -328,10 +330,11 @@ class Caller(discord.Client):
             vc.stop()
         exe = str(FFMPEG_EXE) if FFMPEG_EXE.exists() else "ffmpeg"
         st = vc._connection          # one line per call, so a silent voice can be diagnosed from bot.log
-        print(f"voice: playing in {vc.channel} ({len(vc.channel.members)} in channel) "
+        print(f"voice: playing {mp3_seconds(path):.1f}s {text!r} in {vc.channel} ({len(vc.channel.members)} in channel) "
               f"dave v{st.dave_protocol_version} encrypt={st.can_encrypt} opus={discord.opus.is_loaded()}")
-        vc.play(discord.FFmpegPCMAudio(str(path), executable=exe, options=f"-t {MAX_CALL_S}"),
-                after=lambda e: e and print(f"voice: playback failed ({e!r})"))
+        t0 = time.monotonic()
+        vc.play(discord.FFmpegPCMAudio(str(path), executable=exe, options=f"-af adelay={LEAD_IN_MS}:all=1 -t {MAX_CALL_S + LEAD_IN_MS / 1000}"),
+                after=lambda e: print(f"voice: sent {time.monotonic() - t0:.1f}s" + (f", failed ({e!r})" if e else "")))
 
     # ---------- after the match ----------
     async def on_gameover(self, end: tuple) -> None:
@@ -428,13 +431,17 @@ class Caller(discord.Client):
         print(f"voice ready: {len(texts) - len(failed)}/{len(texts)} calls"
               + (f" ({failed[-1]}; the rest are made live)" if failed else ""))
 
-    def remember(self, ch) -> None:
+    def remember(self, ch, voice=None) -> None:
         self.channel = ch
-        CHANNEL_FILE.write_text(json.dumps({"channel_id": ch.id}), encoding="utf-8")
+        CHANNEL_FILE.write_text(json.dumps({"channel_id": ch.id, "voice_id": voice and voice.id}), encoding="utf-8")
 
     async def on_ready(self) -> None:
-        if self.channel is None and CHANNEL_FILE.exists():     # last /join's channel, so a restart needs no /join
-            self.channel = self.get_channel(json.loads(CHANNEL_FILE.read_text(encoding="utf-8"))["channel_id"])
+        if self.channel is None and CHANNEL_FILE.exists():     # last /join's channels, so a restart needs no /join
+            saved = json.loads(CHANNEL_FILE.read_text(encoding="utf-8"))
+            self.channel = self.get_channel(saved["channel_id"])
+            voice = saved.get("voice_id") and self.get_channel(saved["voice_id"])
+            if voice and not self.voice_clients:
+                await voice.connect()
         for g in self.guilds:
             self.tree.copy_global_to(guild=g)
             await self.tree.sync(guild=g)
@@ -449,8 +456,8 @@ class Caller(discord.Client):
 
         @t.command(description="Join your voice channel and post calls here")
         async def join(i: discord.Interaction):
-            self.remember(i.channel)
             ch = getattr(i.user, "voice", None) and i.user.voice.channel
+            self.remember(i.channel, ch)
             if ch is None:
                 await i.response.send_message("Join a voice channel first", ephemeral=True)
                 return
@@ -464,6 +471,8 @@ class Caller(discord.Client):
         async def leave(i: discord.Interaction):
             if i.guild.voice_client:
                 await i.guild.voice_client.disconnect()
+            if self.channel:
+                self.remember(self.channel)          # no voice to rejoin after a restart
             await i.response.send_message("Left")
 
         def override(rt: str):
