@@ -31,8 +31,8 @@ from .profile import extract_file
 SECRETS = OUT_DIR / "secrets.toml"
 TTS_DIR = OUT_DIR / "tts"
 VOICE = "en-US-AndrewMultilingualNeural"   # picked by ear: the most natural free voice
-RATE = "-10%"
-FAST_RATE = "+5%"
+RATE = "+0%"
+FAST_RATE = "+0%"
 TTS_TRIES = 5            # only for a call that does not fit MAX_CALL_S at RATE
 MAX_CALL_S = 12        # the whole call, slowly: a long call beats a cut one
 LEAD_IN_MS = 400         # Discord listeners lose the first few hundred ms after silence: start each call with a gap
