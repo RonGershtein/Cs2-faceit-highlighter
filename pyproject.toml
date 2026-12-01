@@ -15,6 +15,7 @@ dependencies = [
     "pyarrow>=15",
     "numpy>=1.26",
     "discord-py[voice]>=2.4",
+    "davey<0.2",                 # 0.2 never gets ready under discord.py 2.7: the bot sends unencrypted, silent audio
     "edge-tts>=6.1",
 ]
 

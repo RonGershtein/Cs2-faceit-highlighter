@@ -327,7 +327,11 @@ class Caller(discord.Client):
         if vc.is_playing():
             vc.stop()
         exe = str(FFMPEG_EXE) if FFMPEG_EXE.exists() else "ffmpeg"
-        vc.play(discord.FFmpegPCMAudio(str(path), executable=exe, options=f"-t {MAX_CALL_S}"))
+        st = vc._connection          # one line per call, so a silent voice can be diagnosed from bot.log
+        print(f"voice: playing in {vc.channel} ({len(vc.channel.members)} in channel) "
+              f"dave v{st.dave_protocol_version} encrypt={st.can_encrypt} opus={discord.opus.is_loaded()}")
+        vc.play(discord.FFmpegPCMAudio(str(path), executable=exe, options=f"-t {MAX_CALL_S}"),
+                after=lambda e: e and print(f"voice: playback failed ({e!r})"))
 
     # ---------- after the match ----------
     async def on_gameover(self, end: tuple) -> None:
