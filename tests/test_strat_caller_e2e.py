@@ -138,3 +138,17 @@ def test_ct_call_words():
     assert bot.ct_call("eco", "full") == "Eco. They're probably on a full buy."
     assert economy.expect(900, False, 12, 4, 7) == "force"            # last round of the half: nobody saves
     assert economy.expect(900, False, 8, 4, 7) == "eco"
+
+
+def test_join_remembers_the_channel(tmp_path, monkeypatch):
+    monkeypatch.setattr(bot, "connect", lambda: db.connect(tmp_path / "strats.db"))
+    monkeypatch.setattr(bot, "CHANNEL_FILE", tmp_path / "channel.json")
+    caller = bot.Caller({})
+    ch = Channel()
+    ch.id = 42
+    caller.remember(ch)                       # what /join and /on call
+    assert caller.channel is ch and '"channel_id": 42' in (tmp_path / "channel.json").read_text()
+    for cmd in caller.tree.get_commands():    # every command's body only calls methods the bot has
+        for name in cmd.callback.__code__.co_names:
+            if name.startswith(("remember", "call", "speak", "report", "demo_folders")):
+                assert hasattr(caller, name), (cmd.name, name)

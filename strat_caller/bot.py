@@ -422,6 +422,10 @@ class Caller(discord.Client):
         print(f"voice ready: {len(texts) - len(failed)}/{len(texts)} calls"
               + (f" ({failed[-1]}; the rest are made live)" if failed else ""))
 
+    def remember(self, ch) -> None:
+        self.channel = ch
+        CHANNEL_FILE.write_text(json.dumps({"channel_id": ch.id}), encoding="utf-8")
+
     async def on_ready(self) -> None:
         if self.channel is None and CHANNEL_FILE.exists():     # last /join's channel, so a restart needs no /join
             self.channel = self.get_channel(json.loads(CHANNEL_FILE.read_text(encoding="utf-8"))["channel_id"])
