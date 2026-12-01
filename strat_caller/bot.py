@@ -30,10 +30,10 @@ from .profile import extract_file
 SECRETS = OUT_DIR / "secrets.toml"
 TTS_DIR = OUT_DIR / "tts"
 VOICE = "en-US-AndrewMultilingualNeural"   # picked by ear: the most natural free voice
-RATE = "+5%"
-FAST_RATE = "+20%"
-TTS_TRIES = 5            # only for a call that does not fit 6 s at RATE
-MAX_CALL_S = 6
+RATE = "-10%"
+FAST_RATE = "+5%"
+TTS_TRIES = 5            # only for a call that does not fit MAX_CALL_S at RATE
+MAX_CALL_S = 8
 MIN_FREEZE_LEFT_S = 7       # a call that runs into the round hurts more than no call
 DEMO_WAIT_S = 2 * 3600
 INF_S = float("inf")
