@@ -354,18 +354,28 @@ def test_team_name_is_kept_when_members_change(tmp_path, monkeypatch):
     assert rec.load_team()["intro"] is False and [m["name"] for m in rec.load_squad()] == ["b"]
 
 
-def test_build_cfg_hides_demo_ui_once_before_recording():
-    # from PR #1 (slipknot94), with the setup tick computed instead of hard-coded
-    hs = [hl(0, 5000, 5600), hl(1, 9000, 9500)]
-    text, _ = build_cfg(hs, Path("C:/x/raw"), {}, {}, 64)
-    lines = text.splitlines()
-    ui = [ln for ln in lines if ln.endswith(" demoui")]
-    assert len(ui) == 1                                                       # a toggle: exactly once
-    assert "demoui" not in "".join(lines[:lines.index("mirv_cmd enabled 1") + 1])
-    setup = int(ui[0].split()[2])
-    assert setup < 5000 and lines.index(ui[0]) < lines.index("mirv_cmd addAtTick 5000 mirv_streams record start")
-    assert f"mirv_cmd addAtTick {setup} hl_s1" in lines                       # with the first highlight's setup
+def test_build_cfg_does_not_toggle_the_demo_ui():
+    # `demoui` is a toggle and CS2 stopped opening the panel on its own: toggling it opened the panel (2026-12-03)
+    text, _ = build_cfg([hl(0, 5000, 5600), hl(1, 9000, 9500)], Path("C:/x/raw"), {}, {}, 64)
+    assert "demoui" not in text
 
+
+def test_bar_ratio_spots_the_demo_panel():
+    import numpy as np
+    from backend.record import DEMO_BAR_RATIO, bar_ratio
+    rng = np.random.default_rng(1)
+    scene = rng.integers(60, 200, (40, 1920))
+    panel = scene.copy()
+    panel[18:] = panel[18:] * 0.55                              # darkened from its top edge (row 1034) down
+    assert bar_ratio(scene) > 0.9 and bar_ratio(panel) < DEMO_BAR_RATIO
+
+
+def test_crop_demo_bar_keeps_the_top_right():
+    from backend.record import crop_demo_bar_args
+    args = crop_demo_bar_args(Path("a.mp4"), Path("b.mp4"), 1920, 1080)
+    vf = args[args.index("-vf") + 1]
+    assert vf == "crop=1834:1032:86:0,scale=1920:1080"          # 48 rows off the bottom, the killfeed corner kept
+    assert args[args.index("-c:a") + 1] == "copy"
 
 def test_build_cfg_hud_is_the_kill_feed_only_by_default():
     text, _ = build_cfg([hl(0, 5000, 5600)], Path("C:/x/raw"), {}, {}, 64)

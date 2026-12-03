@@ -78,3 +78,32 @@ def test_seed_counts_and_keeps_manual_fields(tmp_path):
     db.seed_players(conn, squad, {"765": {"name": "Ldr2"}}, None)   # no profile: slots stay
     row = conn.execute("SELECT nick, discord_id, preferred_slots FROM players").fetchone()
     assert tuple(row) == ("Ldr2", "d1", '["entry"]')
+
+
+def test_a_matches_tab_demo_reaches_the_bot_once(tmp_path, monkeypatch):
+    from strat_caller import web
+    monkeypatch.setattr(web, "DEMOS", tmp_path / "bot")
+    runs = []
+    monkeypatch.setattr(web, "learn", lambda: runs.append(1))
+    stored = tmp_path / "204fd75d8a0c4bf9.dem.zst"                  # the app keeps it under a hash name
+    stored.write_bytes(b"demo")
+    name = "1-80870f95-d803-4e58-a0c2-3aff9532ee6f-1-1.dem.zst"
+    assert web.add_demo(stored, name)
+    assert (tmp_path / "bot" / name).read_bytes() == b"demo" and runs == [1]
+    assert not web.add_demo(stored, name)                              # already there: no second learn
+    assert not web.add_demo(stored, "notes.txt") and runs == [1]
+
+
+def test_learn_during_a_run_runs_again(monkeypatch):
+    from strat_caller import web
+    calls = []
+
+    def fake_learn():
+        calls.append(1)
+        if len(calls) == 1:
+            assert web.learn() == {"state": "running"}               # a demo dropped mid-run
+        web._job["state"] = "done"
+    monkeypatch.setattr(web, "_learn", fake_learn)
+    monkeypatch.setitem(web._job, "state", "running")
+    web._learn_until_idle()
+    assert len(calls) == 2 and "again" not in web._job

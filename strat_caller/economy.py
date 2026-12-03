@@ -43,15 +43,21 @@ def classify(money: float, enemy_money: float, round_num: int, won: bool = False
     return mine
 
 
-def spend(money: float, first_of_half: bool) -> float:
+def spend(money: float, first_of_half: bool, bought: str | None = None) -> float:
+    if bought == "eco":
+        return min(money, SAVE_SPEND)
+    if bought == "force":
+        return money                                          # a force spends everything
     if first_of_half:
         return min(money, 700)                                # pistol round: armor or a better pistol
     return min(money, next(s for below, s in SPEND if money < below))
 
 
-def simulate(round_wins: dict, side: str, round_num: int, planted: frozenset = frozenset()) -> float:
+def simulate(round_wins: dict, side: str, round_num: int, planted: frozenset = frozenset(),
+             bought: dict | None = None) -> float:
     """Money per player for `side` at the start of round `round_num`, from the results so far in this half.
-    `planted`: rounds where GSI saw the bomb down (a T loss after a plant pays extra, not only on a defuse)."""
+    `planted`: rounds where GSI saw the bomb down (a T loss after a plant pays extra, not only on a defuse).
+    `bought`: rounds where the team said what it really bought (/eco /force /full), instead of the measured spend."""
     if round_num > 2 * HALF:
         return float(MAX)
     start = 1 if round_num <= HALF else HALF + 1
@@ -62,7 +68,7 @@ def simulate(round_wins: dict, side: str, round_num: int, planted: frozenset = f
             continue
         winner, _, how = str(code).partition("_win_")
         won = winner.upper() == side
-        money -= spend(money, r == start)
+        money -= spend(money, r == start, (bought or {}).get(r))
         money += KILLS[won]
         if won:
             money += WIN.get(how, WIN["elimination"])
@@ -110,7 +116,8 @@ def advise(side: str, round_num: int, money: float, losses: int, enemy_money: fl
            ct_score: int, t_score: int, lost_last_with_plant: bool = False, won_last: bool = False) -> tuple[str, str]:
     """(round type to play, the reason for the Discord message). `losses`: our consecutive_round_losses from GSI.
     Pro logic: buy when you can; otherwise only force when the
-    round can't be saved for (last of the half, their match point), or right after a pistol loss."""
+    round can't be saved for (last of the half, their match point). After a lost pistol the squad saves (35 of 46
+    round-2s in the demos), so the bot calls the eco too, at the squad's request (2026-12-03)."""
     full = FULL_BUY[side]
     them = t_score if side == "CT" else ct_score
     if round_num > 2 * HALF:
@@ -125,8 +132,6 @@ def advise(side: str, round_num: int, money: float, losses: int, enemy_money: fl
         return "force", "Last round of the half: money resets, spend it all"
     if them == HALF:
         return "force", "Their match point: everything in"
-    if round_num in (2, HALF + 2) and losses >= 1:
-        return "force", "Force after the pistol loss: in your demos 4/11 won forcing vs 2/35 on eco"
     nxt = next_round_money(money, losses, SAVE_SPEND)
     if nxt >= full:
         return "eco", f"Eco: full buy next round (${int(nxt)})"

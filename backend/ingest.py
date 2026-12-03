@@ -164,6 +164,11 @@ def process(demo_id: str) -> None:
                        status="done", stage="done", progress=1.0, error=None)
         print(f"[ingest] {demo_id} {meta['map']} rounds={len(meta['rounds'])} kills={len(ev['kills'])} "
               f"highlights={len(highlights)} in {time.time() - t0:.1f}s")
+        try:   # the Discord strat caller learns from the same demo
+            from strat_caller.web import add_demo
+            add_demo(src, (db.get_demo(demo_id) or {}).get("filename") or src.name)
+        except Exception as e:  # noqa: BLE001 - the highlights are done either way
+            print(f"[ingest] {demo_id}: strat caller did not get the demo: {e}")
     except Exception as e:  # noqa: BLE001
         traceback.print_exc()
         db.set_status(demo_id, "error", "error", error=f"{type(e).__name__}: {e}")

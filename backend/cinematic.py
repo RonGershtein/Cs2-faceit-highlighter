@@ -972,34 +972,27 @@ def pulse_filter(times: list[float], amount: float = 0.055) -> str:
     return f"eq=brightness='{amount}*({terms})':contrast='1+{amount}*({terms})':eval=frame"
 
 
-DROP_LOWPASS = 420     # Hz the music is muffled to before a drop
+DROP_DIP = 0.1          # the music drops this much under the riser: still loud, the swoosh rides on top (user, 2026-12-03)
 RISER_SKIP_MIN = 0.0
 
 
 def drop_fx(drops: list[float], beat: float, total: float, riser_len: float = 2.4) -> tuple[str, list[tuple[float, float]]]:
-    """The build-up into each drop a kill lands on (output times): the music goes muffled over a quarter second,
-    two beats before it, then silent for half a beat (a 12 ms fade, no click), and the drop comes in at full on the
-    kill. Returns (filters for the music chain, "" when nothing to do; the riser under each one as (start time,
-    seconds of the riser file to skip), so it ends on the drop). The muffle is two low-pass stages whose dry/wet mix
-    is moved by asendcmd (switching a filter on outright clicks). Pure function; unit-tested."""
+    """The build-up into each drop a kill lands on (output times): two beats before it the music dips by DROP_DIP
+    over a quarter second, the riser plays on top, and the drop comes back in at full on the kill. Returns (filters
+    for the music chain, "" when nothing to do; the riser under each one as (start time, seconds of the riser file to
+    skip), so it ends on the drop). The user found the old muffle + half-beat silence drowned the song. Pure
+    function; unit-tested."""
     pre = min(2.0, max(0.8, 2 * beat))
-    gap = min(0.28, max(0.1, beat / 2))
-    cmds, gaps, risers = [], [], []
+    dips, risers = [], []
     for d in sorted(drops):
         if d - pre < 0.4 or d > total - 0.2:
             continue
-        for k in range(1, 11):          # in over 0.25 s
-            cmds.append((d - pre + k * 0.025, k / 10))
-        cmds.append((d, 0.0))
-        gaps.append(f"clip((t-{d - gap:.3f})/0.012\\,0\\,1)*lt(t\\,{d:.3f})")
+        dips.append(f"clip((t-{d - pre:.3f})/0.25\\,0\\,1)*lt(t\\,{d:.3f})")
         length = min(riser_len, pre + 0.4)
         risers.append((round(d - length, 3), round(riser_len - length, 3)))
-    if not cmds:
+    if not dips:
         return "", []
-    sendcmd = ";".join(f"{t:.3f} lowpass@dfx0 mix {m:g}\\, lowpass@dfx1 mix {m:g}" for t, m in sorted(cmds))
-    filt = (f"aformat=channel_layouts=stereo,asendcmd=c='{sendcmd}',lowpass@dfx0=f={DROP_LOWPASS}:m=0,"
-            f"lowpass@dfx1=f={DROP_LOWPASS}:m=0,aeval=exprs='val(ch)*(1-({'+'.join(gaps)}))':c=same")
-    return filt, risers
+    return f"aformat=channel_layouts=stereo,aeval=exprs='val(ch)*(1-{DROP_DIP:g}*({'+'.join(dips)}))':c=same", risers
 
 
 def sfx_events(segs: list[Seg], slow_kills: list[float]) -> list[tuple[str, float, float]]:

@@ -495,12 +495,11 @@ PREROLL_TIMESCALE = 4   # record_fast_preroll: how fast the unrecorded 2 s befor
 
 def build_cfg(hs: list[dict], raw_dir: Path, names: dict[str, str], cfg: dict, tickrate: int,
               demo_id_for_cfg: str = "demo", part: int = 1, next_cfg: str | None = None, playdemo: str | None = None,
-              demoui: bool = True, swoops: dict | None = None) -> tuple[str, list[dict]]:
+              swoops: dict | None = None) -> tuple[str, list[dict]]:
     """Return (cfg text, sequences). Pure function; unit-tested.
     One CS2 session can record several demos: part N > 1 is exec'd by the previous demo's cfg once its last
     highlight is recorded; it clears the schedule, schedules its own highlights and loads its demo (`playdemo`,
     HLAE forgets the old demo's ticks on level load). next_cfg: exec that instead of quitting at the end.
-    demoui: toggle the demo playback panel off at this demo's first highlight.
     swoops: {highlight id: {"from", "to" (ticks), "xml": campath file}} - the camera leaves the player's eyes for a
     third-person swoop (HLAE's mirv_campath) that lands back in them at "to"."""
     fps = int(cfg.get("record_fps", 60))
@@ -557,10 +556,6 @@ def build_cfg(hs: list[dict], raw_dir: Path, names: dict[str, str], cfg: dict, t
             f"mirv_cmd addAtTick {setup + tickrate // 2} {pa}",
             f"mirv_cmd addAtTick {max(setup + 1, start - 8)} {pa}",
         ]
-        if i == 1 and demoui:
-            # the demo playback panel is open while the demo plays; `demoui` toggles it, so close it once, on a
-            # demo tick (straight from the cfg it would fire before the demo has loaded). From PR #1 by slipknot94.
-            lines.append(f"mirv_cmd addAtTick {setup} demoui")
         if fast_preroll:
             # the 2 s before the highlight are not recorded: play them faster, back to normal well before the
             # last spectator switch and the recording start
@@ -685,8 +680,64 @@ def encode_one(s: dict, out_dir: Path, tickrate: int) -> dict | None:
     r = subprocess.run(args, capture_output=True, text=True)
     if r.returncode != 0 or not out.exists():
         shutil.copyfile(video, out)
+    if has_demo_bar(out):
+        crop_demo_bar(out)
     entry = {**planned_entry(s, tickrate), "size": out.stat().st_size, "audio": bool(wavs)}
     return check_length(entry, out)
+
+
+# CS2's demo playback panel along the bottom of the picture. `demoui` only toggles it and CS2 has changed whether a
+# demo opens it, so a recording is checked instead: below the panel's top edge the picture is darkened to about half,
+# on the same row in every frame (measured 2026-12-03: clips with it 0.27-0.63, clean clips 0.99-1.02).
+DEMO_BAR_TOP = 1032 / 1080
+DEMO_BAR_RATIO = 0.75
+
+
+def bar_ratio(strip: "np.ndarray") -> float:
+    """How dark the rows just under the panel's top edge are next to the rows just above it, median over the
+    columns. `strip`: rows 1016-1055 of a 1080p frame in gray. Pure function; unit-tested."""
+    import numpy as np
+    s = strip.astype(float)
+    return float(np.median((s[21:28].mean(axis=0) + 1) / (s[8:15].mean(axis=0) + 1)))
+
+
+def has_demo_bar(path: Path, samples: int = 5) -> bool:
+    import numpy as np
+    from . import cinematic as cine
+    secs = cine.probe_video(FFMPEG_DIR / "bin" / "ffprobe.exe", path)["duration"]
+    ratios = []
+    for k in range(samples):
+        r = subprocess.run([str(FFMPEG_EXE), "-v", "error", "-ss", f"{secs * (k + 0.5) / samples:.2f}", "-i", str(path),
+                            "-frames:v", "1", "-vf", "scale=1920:1080,crop=1920:40:0:1016,format=gray",
+                            "-f", "rawvideo", "-"], capture_output=True)
+        if len(r.stdout) == 1920 * 40:
+            ratios.append(bar_ratio(np.frombuffer(r.stdout, np.uint8).reshape(40, 1920)))
+    return bool(ratios) and float(np.median(ratios)) < DEMO_BAR_RATIO
+
+
+def crop_demo_bar_args(src: Path, dst: Path, width: int, height: int) -> list[str]:
+    """Cut the panel off the bottom and the same share off the left (the killfeed is top right), back to full size.
+    Pure function; unit-tested."""
+    h = int(height * DEMO_BAR_TOP) // 2 * 2
+    w = int(width * h / height) // 2 * 2
+    return [str(FFMPEG_EXE), "-y", "-v", "error", "-i", str(src), "-vf", f"crop={w}:{h}:{width - w}:0,scale={width}:{height}",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "copy",
+            "-movflags", "+faststart", str(dst)]
+
+
+def crop_demo_bar(path: Path) -> bool:
+    """Re-encode a clip without the demo panel, in place; the clip is left as it was if FFmpeg fails."""
+    from . import cinematic as cine
+    v = cine.probe_video(FFMPEG_DIR / "bin" / "ffprobe.exe", path)
+    tmp = path.with_suffix(".nobar.mp4")
+    r = subprocess.run(crop_demo_bar_args(path, tmp, v["width"], v["height"]), capture_output=True, text=True)
+    if r.returncode != 0 or not tmp.exists() or tmp.stat().st_size == 0:
+        print(f"[record] could not cut the demo panel off {path.name}: {r.stderr[-300:]}", flush=True)
+        tmp.unlink(missing_ok=True)
+        return False
+    tmp.replace(path)
+    print(f"[record] {path.name}: cut CS2's demo panel off the bottom", flush=True)
+    return True
 
 
 SHORT_BY = 1.5   # seconds a recording may come out shorter than its highlight before it counts as cut off
@@ -1311,7 +1362,7 @@ def plan_sessions(parts: list[dict], cfg: dict) -> list[list[dict]]:
             prev = cur[-1]
             text, _ = build_cfg(p["hs"], p["raw_dir"], p["names"], cfg, p["tickrate"], p["demo_id"], part=len(cur) + 1,
                                 swoops=p.get("swoops"),
-                                playdemo=p["dem_name"], demoui=cfg.get("record_demoui_each_demo", True))
+                                playdemo=p["dem_name"])
             handover = prev["last_end"] + 2 * prev["tickrate"]
             if can_chain(handover, cfg_ticks(text), p["tickrate"]):
                 cur.append(p)
@@ -1323,8 +1374,7 @@ def plan_sessions(parts: list[dict], cfg: dict) -> list[list[dict]]:
             nxt = f"{CFG_NAME}_{j + 2}" if j + 1 < len(sess) else None
             p["cfg_text"], p["seqs"] = build_cfg(p["hs"], p["raw_dir"], p["names"], cfg, p["tickrate"], p["demo_id"],
                                                  swoops=p.get("swoops"),
-                                                 part=j + 1, next_cfg=nxt, playdemo=p["dem_name"] if j else None,
-                                                 demoui=j == 0 or cfg.get("record_demoui_each_demo", True))
+                                                 part=j + 1, next_cfg=nxt, playdemo=p["dem_name"] if j else None)
     return sessions
 
 

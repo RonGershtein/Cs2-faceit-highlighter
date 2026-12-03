@@ -4,6 +4,7 @@ from __future__ import annotations
 import atexit
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -94,6 +95,33 @@ async def upload(file: UploadFile = File(...)):
     return {"saved": name}
 
 
+def add_demo(src: Path, name: str) -> bool:
+    """A demo dropped in the Matches tab: the bot learns from it too, so nobody drops it twice. It is hard-linked
+    under its FACEIT name (the match id pairs it with the bot's calls), copied when the disk can't link."""
+    name = Path(name).name
+    if not name.endswith(profile.DEMO_EXT) or not src.is_file() or (DEMOS / name).exists():
+        return False
+    DEMOS.mkdir(parents=True, exist_ok=True)
+    tmp = DEMOS / f".link_{uuid.uuid4().hex}"
+    try:
+        os.link(src, tmp)
+    except OSError:
+        shutil.copyfile(src, tmp)
+    tmp.replace(DEMOS / name)
+    learn()
+    return True
+
+
+def _learn_until_idle() -> None:
+    """Learn; a demo that arrived meanwhile (learn() while running) gets one more run."""
+    while True:
+        _learn()
+        with _job_lock:
+            if not _job.pop("again", False):
+                return
+            _job.update(state="running", log=[])
+
+
 def _learn() -> None:
     def say(line: str) -> None:
         _job["log"].append(line)
@@ -132,9 +160,10 @@ def _learn() -> None:
 def learn():
     with _job_lock:
         if _job["state"] == "running":
+            _job["again"] = True
             return {"state": "running"}
         _job.update(state="running", log=[])
-    threading.Thread(target=_learn, daemon=True).start()
+    threading.Thread(target=_learn_until_idle, daemon=True).start()
     return {"state": "running"}
 
 

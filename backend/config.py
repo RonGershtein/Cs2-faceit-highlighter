@@ -49,7 +49,6 @@ DEFAULTS: dict = {
     "montage_swoop": True,     # show the third-person swoop on some plays (one, then 3-5 without)
     "montage_slow": "song",    # slow motion in montages: "song" (where a kill lands on a drop), "all", "none"
     "montage_order": "song",   # squad montages and recaps: "song" (plays ordered to fit the song's drops) or "date"
-    "record_demoui_each_demo": True,  # several demos in one CS2 session: close the demo panel again after each playdemo
     "record_hud": "killfeed",  # "killfeed": a clean picture with the kill feed only; "health_ammo": CS2's full HUD
                                # (health and ammo, but also the players bar at the top: CS2 cannot hide only that)
     "export_folder": "",       # where finished clips are copied; empty -> <Downloads>/cs2-watcher/<map>_<date>_<id>

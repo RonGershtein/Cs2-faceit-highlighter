@@ -159,7 +159,7 @@ def test_advise_like_a_pro():
     assert adv(800, round_num=1) == "pistol"
     assert adv(4500) == "full"
     assert adv(4500, enemy_money=900, enemy_won_last=False) == "anti_eco"
-    assert adv(2200, round_num=2) == "force"                    # right after a pistol loss
+    assert adv(2200, round_num=2) == "eco"                      # after a pistol loss the squad saves
     assert adv(2000, round_num=12) == "force"                   # last round of the half: money resets anyway
     assert adv(2000, ct_score=12) == "force"                    # their match point
     assert adv(2000, losses=4) == "eco"                         # saving + the 3400 loss bonus = full buy next round

@@ -36,6 +36,7 @@ FAST_RATE = "+0%"
 TTS_TRIES = 5            # only for a call that does not fit MAX_CALL_S at RATE
 MAX_CALL_S = 12        # the whole call, slowly: a long call beats a cut one
 LEAD_IN_MS = 400         # Discord listeners lose the first few hundred ms after silence: start each call with a gap
+LOUDNESS = "volume=6dB,alimiter=limit=0.89:level=false"   # edge-tts is -20 LUFS: +6 dB lands near -15, no clipping
 MIN_FREEZE_LEFT_S = 7       # a call that runs into the round hurts more than no call
 DEMO_WAIT_S = 2 * 3600
 INF_S = float("inf")
@@ -212,26 +213,33 @@ class Caller(discord.Client):
         self.last_ft: gsi.Freezetime | None = None
         self.last_embed: discord.Embed | None = None
         self.skipped: set[str] = set()         # strats /skip threw out this round
+        self.bought: dict[int, str] = {}       # this half's rounds where /eco /force /full said what we really bought
+        self.round: dict | None = None         # this freezetime: ft, deadline, note, their buy (for a re-call)
         self.rng = random.Random()
         self._commands()
 
     # ---------- roster ----------
-    def roster(self) -> list[dict]:
-        """Core players in the voice channel with the most core players (the bot's own channel when it is in one)."""
+    def core_in(self, ch) -> list[dict]:
         by_discord = {p["discord_id"]: p for p in self.players if p.get("discord_id") and p["is_core"]}
-        chans = [vc.channel for vc in self.voice_clients] or [c for g in self.guilds for c in g.voice_channels]
-        best: list[dict] = []
-        for ch in chans:
-            here = [by_discord[str(m.id)] for m in ch.members if str(m.id) in by_discord]
-            if len(here) > len(best):
-                best = here
-        return best[:5]
+        return [by_discord[str(m.id)] for m in ch.members if str(m.id) in by_discord]
+
+    def squad_channel(self):
+        """The voice channel with the most core players (the bot's own channel on a tie), or None if nobody is in voice."""
+        mine = [vc.channel for vc in self.voice_clients]
+        chans = mine + [c for g in self.guilds for c in g.voice_channels if c not in mine]
+        best = max(chans, key=lambda c: len(self.core_in(c)), default=None)   # max keeps the first on a tie
+        return best if best is not None and self.core_in(best) else None
+
+    def roster(self) -> list[dict]:
+        """Core players in the squad's voice channel, wherever the bot is."""
+        ch = self.squad_channel()
+        return self.core_in(ch)[:5] if ch else []
 
     # ---------- the hot path ----------
     async def on_freezetime(self, ft: gsi.Freezetime) -> None:
         half = (ft.map, ft.side, ft.round_num <= economy.HALF)
         if half != self.half_key:
-            self.half_key, self.history = half, []
+            self.half_key, self.history, self.bought = half, [], {}
         self.skipped = set()
         self.last_ft = ft
         if not self.gsi_seen and self.channel:
@@ -240,7 +248,7 @@ class Caller(discord.Client):
         if self.muted or ft.round_num > 2 * economy.HALF:
             return                                  # overtime money resets differently: off in v1
         enemy = "CT" if ft.side == "T" else "T"
-        ours = economy.simulate(ft.round_wins, ft.side, ft.round_num, ft.planted)
+        ours = economy.simulate(ft.round_wins, ft.side, ft.round_num, ft.planted, self.bought)
         first = 1 if ft.round_num <= economy.HALF else economy.HALF + 1
         blind = any(str(r) not in ft.round_wins for r in range(first, ft.round_num))   # joined mid-half
         if ft.my_money is not None:     # GSI shows only my wallet: I am one of five, the other four are estimated
@@ -256,18 +264,37 @@ class Caller(discord.Client):
         note = f"est ${int(ours)} vs ${int(theirs)}" + (f" (me ${ft.my_money})" if ft.my_money is not None else "")
         if self.override:
             rt, why, self.override = self.override, "manual", None
+            self.bought[ft.round_num] = rt
+        their = economy.expect(theirs, economy.won_last(ft.round_wins, enemy, ft.round_num), ft.round_num,
+                               ft.t_score if ft.side == "CT" else ft.ct_score,
+                               ft.ct_score if ft.side == "CT" else ft.t_score)
+        self.round = {"ft": ft, "deadline": self.deadline(ft), "note": note, "their": their}
         if ft.side == "CT":
-            mine, theirs_score = (ft.ct_score, ft.t_score)
-            their = economy.expect(theirs, economy.won_last(ft.round_wins, enemy, ft.round_num), ft.round_num,
-                                   theirs_score, mine)
             await self.call_ct(ft, rt, their, note, why)
             return
         await self.call(ft, rt, note, why)
 
+    def freezetime_left(self) -> float:
+        if not self.round or self.round["deadline"] is None:
+            return 0.0
+        return self.round["deadline"] - asyncio.get_running_loop().time()
+
+    async def recall(self, rt: str) -> None:
+        """/eco /force /full during freezetime: replace this round's call, out loud, and remember what we bought."""
+        r = self.round
+        ft = r["ft"]
+        self.bought[ft.round_num] = rt
+        if ft.side == "CT":
+            await self.call_ct(ft, rt, r["their"], r["note"], "manual")
+            return
+        if self.last and self.last["ft"] is ft:
+            self.history.pop()
+        await self.call(ft, rt, r["note"], "manual", replace=True)
+
     async def call_ct(self, ft: gsi.Freezetime, rt: str, their: str, note: str, why: str) -> None:
         text = ct_call(rt, their)
         self.last = None                            # /skip has no strat to replace on CT
-        asyncio.create_task(self.speak(text, self.deadline(ft)))
+        asyncio.create_task(self.speak(text, self.ft_deadline(ft)))
         e = discord.Embed(title=text, color=0x4A90D9)
         if why and rt != "pistol":
             e.add_field(name="Buy", value=why, inline=False)
@@ -277,7 +304,7 @@ class Caller(discord.Client):
             await self.channel.send(embed=e)
 
     async def call(self, ft: gsi.Freezetime, rt: str, note: str, why: str = "", exclude: frozenset = frozenset(),
-                   speak: bool = True) -> None:
+                   speak: bool = True, replace: bool = False) -> None:
         players = self.roster()
         party = len(players) or 5            # nobody in voice: assume the full five
         ctx = {"map": ft.map, "side": ft.side, "round_type": rt, "party_size": party}
@@ -285,7 +312,7 @@ class Caller(discord.Client):
                                          self.playbook, self.rng, exclude)
         if strat is None:                     # a map without strats still gets the buy
             if speak:
-                asyncio.create_task(self.speak(BUY_WORD.get(rt, rt), self.deadline(ft)))
+                asyncio.create_task(self.speak(BUY_WORD.get(rt, rt), self.ft_deadline(ft)))
             if self.channel:
                 await self.channel.send(f"**{BUY_WORD.get(rt, rt)}** · {why}\nNo strat for {ft.map} {ft.side}")
             return
@@ -299,15 +326,19 @@ class Caller(discord.Client):
                 (ft.map, ft.round_num, ft.ct_score, ft.t_score, ft.side, used_rt, strat["id"], party,
                  json.dumps({s["slot"] + ":" + s["pos"]: (p or {}).get("id") for s, p in assignment}),
                  datetime.now(timezone.utc).isoformat()))
-        if exclude and self.last:                 # /skip replaces the call it skipped
+        if replace and self.last and self.last["ft"] is ft:   # /skip and /eco replace this round's call
             self.conn.execute("DELETE FROM calls WHERE id=?", (self.last["call_id"],))
         self.last = {"ft": ft, "strat": strat, "rt": rt, "assignment": assignment, "call_id": cur.lastrowid,
                      "note": note, "why": why}
         if speak:   # the buy word first ("Eco"), then the strat: the buy is decided before anyone moves
-            asyncio.create_task(self.speak(spoken(rt, strat), self.deadline(ft)))   # the money's buy, even on a fallback strat
+            asyncio.create_task(self.speak(spoken(rt, strat), self.ft_deadline(ft)))   # the money's buy, even on a fallback strat
         self.last_embed = embed(strat, rt, ft, note, why)
         if self.channel:
             await self.channel.send(embed=self.last_embed)
+
+    def ft_deadline(self, ft: gsi.Freezetime) -> float | None:
+        """A re-call keeps the deadline of the payload that started the round, not now + its countdown."""
+        return self.round["deadline"] if self.round and self.round["ft"] is ft else self.deadline(ft)
 
     @staticmethod
     def deadline(ft: gsi.Freezetime) -> float | None:
@@ -326,6 +357,9 @@ class Caller(discord.Client):
             return
         if left() < mp3_seconds(path):       # synthesis ate the freezetime: a call into the round hurts more
             return
+        squad = self.squad_channel()
+        if squad is not None and squad != vc.channel and not self.core_in(vc.channel):
+            await vc.move_to(squad)          # dragged or reconnected into a channel without the squad: go back to them
         if vc.is_playing():
             vc.stop()
         exe = str(FFMPEG_EXE) if FFMPEG_EXE.exists() else "ffmpeg"
@@ -333,7 +367,7 @@ class Caller(discord.Client):
         print(f"voice: playing {mp3_seconds(path):.1f}s {text!r} in {vc.channel} ({len(vc.channel.members)} in channel) "
               f"dave v{st.dave_protocol_version} encrypt={st.can_encrypt} opus={discord.opus.is_loaded()}")
         t0 = time.monotonic()
-        vc.play(discord.FFmpegPCMAudio(str(path), executable=exe, options=f"-af adelay={LEAD_IN_MS}:all=1 -t {MAX_CALL_S + LEAD_IN_MS / 1000}"),
+        vc.play(discord.FFmpegPCMAudio(str(path), executable=exe, options=f"-af adelay={LEAD_IN_MS}:all=1,{LOUDNESS} -t {MAX_CALL_S + LEAD_IN_MS / 1000}"),
                 after=lambda e: print(f"voice: sent {time.monotonic() - t0:.1f}s" + (f", failed ({e!r})" if e else "")))
 
     # ---------- after the match ----------
@@ -477,9 +511,13 @@ class Caller(discord.Client):
 
         def override(rt: str):
             async def cb(i: discord.Interaction):
+                if self.freezetime_left() > 1:
+                    await i.response.send_message(f"This round: {BUY_WORD[rt]}")
+                    await self.recall(rt)
+                    return
                 self.override = rt
                 await i.response.send_message(f"Next round: {BUY_WORD[rt]}")
-            t.command(name=rt, description=f"Next round is {BUY_WORD[rt]}, whatever the money estimate says")(cb)
+            t.command(name=rt, description=f"We buy {BUY_WORD[rt]}: this round in freezetime, else the next")(cb)
 
         for rt in ("eco", "force", "full"):
             override(rt)
@@ -500,7 +538,8 @@ class Caller(discord.Client):
             L = self.last
             self.history.pop()
             self.skipped.add(L["strat"]["id"])
-            await self.call(L["ft"], L["rt"], L["note"], L["why"], exclude=frozenset(self.skipped), speak=False)
+            await self.call(L["ft"], L["rt"], L["note"], L["why"], exclude=frozenset(self.skipped), speak=False,
+                            replace=True)
 
         @t.command(description="Mute the calls")
         async def off(i: discord.Interaction):

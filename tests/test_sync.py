@@ -151,8 +151,8 @@ def test_sfx_events_hit_on_the_slow_motion_kill():
 
 def test_drop_fx_builds_up_into_the_drop():
     filt, risers = c.drop_fx([10.0], 0.5, 30.0)
-    assert "lowpass@dfx0" in filt and "asendcmd" in filt and "aeval" in filt
-    assert "10.000 lowpass@dfx0 mix 0" in filt          # opens on the drop
+    assert "lowpass" not in filt and "1-0.1*(" in filt     # a 10 % dip under the riser, not a muffle or silence
+    assert "lt(t\\,10.000)" in filt                       # back to full on the drop
     (at, skip), = risers
     assert abs(at + (2.4 - skip) - 10.0) < 1e-6          # the riser ends on the drop
     assert c.drop_fx([0.5], 0.5, 30.0) == ("", [])        # no room before it

@@ -89,7 +89,7 @@ def test_half_called_then_joined(tmp_path, monkeypatch):
     assert all(r["faceit_match_id"] == "1-abc" for r in calls)                     # tagged from the DB, not memory
     assert [r["outcome"] for r in calls] == ["win" if x == "W" else "loss" for x in RESULTS]
     types = {r["round_num"]: r["round_type"] for r in calls}
-    assert types[1] == "pistol" and types[2] == "force"                            # force after the pistol loss
+    assert types[1] == "pistol" and types[2] == "eco"                              # eco after the pistol loss
     stats = conn.execute("SELECT sum(wins), sum(losses) FROM strat_stats").fetchone()
     assert tuple(stats) == (RESULTS.count("W"), RESULTS.count("L"))
 
@@ -152,3 +152,61 @@ def test_join_remembers_the_channel(tmp_path, monkeypatch):
         for name in cmd.callback.__code__.co_names:
             if name.startswith(("remember", "call", "speak", "report", "demo_folders")):
                 assert hasattr(caller, name), (cmd.name, name)
+
+
+def test_eco_in_freezetime_replaces_this_rounds_call(tmp_path, monkeypatch):
+    """The squad ecoed when the bot said force (their match point); /eco mid-freezetime must change this round's call
+    at once, keep one DB row, and the next round's money must know we saved."""
+    conn = db.connect(tmp_path / "strats.db")
+    monkeypatch.setattr(bot, "connect", lambda: conn)
+    caller = bot.Caller({})
+    caller.channel = Channel()
+    spoken = []
+
+    async def fake_speak(text, deadline):
+        spoken.append(text)
+    monkeypatch.setattr(caller, "speak", fake_speak)
+    wins = {str(r): ("t_win_elimination" if r in (1, 2, 3, 4, 5, 6, 7) else "ct_win_elimination")
+            for r in range(1, 13)}                                       # 7-5 at the half, we are T after
+    for r in range(13, 21):
+        wins[str(r)] = "ct_win_elimination" if r in (13, 14, 15, 16, 17, 19, 20) else "t_win_elimination"
+
+    async def run():
+        await caller.on_freezetime(gsi.parse(body(21, 8, 12, wins)))     # the bot calls a buy
+        await asyncio.sleep(0)
+        cmd = caller.tree.get_command("eco")
+
+        class Resp:
+            async def send_message(self, text, **kw):
+                caller.channel.sent.append(text)
+
+        class I:
+            response = Resp()
+        await cmd.callback(I())
+        await asyncio.sleep(0)
+
+    asyncio.run(run())
+    rows = conn.execute("SELECT round_num, round_type FROM calls").fetchall()
+    assert [tuple(r) for r in rows] == [(21, "eco")]
+    assert "This round: Eco" in caller.channel.sent
+    assert len(spoken) == 2 and not spoken[0].startswith("Eco") and spoken[1].startswith("Eco")
+    assert caller.bought == {21: "eco"}
+    saved = economy.simulate({**wins, "21": "ct_win_elimination"}, "T", 22, bought={21: "eco"})
+    assert saved > economy.simulate({**wins, "21": "ct_win_elimination"}, "T", 22)
+
+
+def test_slash_after_freezetime_is_next_round(tmp_path, monkeypatch):
+    conn = db.connect(tmp_path / "strats.db")
+    monkeypatch.setattr(bot, "connect", lambda: conn)
+    caller = bot.Caller({})
+
+    class Resp:
+        sent = []
+
+        async def send_message(self, text, **kw):
+            self.sent.append(text)
+
+    class I:
+        response = Resp()
+    asyncio.run(caller.tree.get_command("force").callback(I()))
+    assert caller.override == "force" and I.response.sent == ["Next round: Force buy"]
