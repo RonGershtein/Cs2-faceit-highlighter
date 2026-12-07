@@ -374,7 +374,7 @@ def test_crop_demo_bar_keeps_the_top_right():
     from backend.record import crop_demo_bar_args
     args = crop_demo_bar_args(Path("a.mp4"), Path("b.mp4"), 1920, 1080)
     vf = args[args.index("-vf") + 1]
-    assert vf == "crop=1834:1032:86:0,scale=1920:1080"          # 48 rows off the bottom, the killfeed corner kept
+    assert vf == "crop=1834:1032:86:0,scale=1920:1080,setsar=1"          # 48 rows off the bottom, the killfeed corner kept
     assert args[args.index("-c:a") + 1] == "copy"
 
 def test_build_cfg_hud_is_the_kill_feed_only_by_default():

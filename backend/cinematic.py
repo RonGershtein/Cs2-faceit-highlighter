@@ -1072,7 +1072,7 @@ def build_filter(segs: list[Seg], *, fps: float, width: int, height: int, smooth
         if cut_before:
             v += f",fade=t=in:st=0:d={CUT_FLASH_IN}:color=white"
             au += f",afade=t=in:st=0:d={CUT_AUDIO_FADE}"
-        parts.append(v + f"[v{i}]")
+        parts.append(v + f",setsar=1[v{i}]")   # concat needs one SAR; a cropped clip (crop_demo_bar) can be off
         parts.append(au + f"[a{i}]")
         labels.append(f"[v{i}][a{i}]")
     # (an fps filter straight after the concat instead made FFmpeg queue gigabytes of frames on some clips)

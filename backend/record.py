@@ -720,7 +720,7 @@ def crop_demo_bar_args(src: Path, dst: Path, width: int, height: int) -> list[st
     Pure function; unit-tested."""
     h = int(height * DEMO_BAR_TOP) // 2 * 2
     w = int(width * h / height) // 2 * 2
-    return [str(FFMPEG_EXE), "-y", "-v", "error", "-i", str(src), "-vf", f"crop={w}:{h}:{width - w}:0,scale={width}:{height}",
+    return [str(FFMPEG_EXE), "-y", "-v", "error", "-i", str(src), "-vf", f"crop={w}:{h}:{width - w}:0,scale={width}:{height},setsar=1",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "copy",
             "-movflags", "+faststart", str(dst)]
 

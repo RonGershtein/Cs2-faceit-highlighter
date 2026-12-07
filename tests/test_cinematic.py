@@ -202,7 +202,7 @@ def test_build_filter_structure(tmp_path):
     assert "[2:a]adelay=300:all=1" in g and "[3:a]adelay=2500:all=1" in g
     assert "amix=inputs=4" in g and g.rstrip().endswith("[aout]")
     # a fast-forward drops the frames it does not show inside its own segment, before the join and the look
-    assert "setpts=PTS/6.0000,fps=60[v0]" in g and ",fps=60[vc]" in g
+    assert "setpts=PTS/6.0000,fps=60,setsar=1[v0]" in g and ",fps=60[vc]" in g
     assert "vignette=angle=PI/4.6:dither=0" in g
     assert len(files) == 4 and all(p.exists() for p in files)
     assert files[0].read_text(encoding="utf-8") == "ACE"
