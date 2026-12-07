@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS calls (
   side TEXT NOT NULL,
   round_type TEXT NOT NULL,
   strat_id TEXT REFERENCES strats(id),
+  finish TEXT,                   -- the hit a house default ends in ("Default into A split"), NULL otherwise
   party_size INTEGER,
   assignment TEXT,               -- JSON: slot -> player_id
   called_at TEXT NOT NULL,       -- ISO

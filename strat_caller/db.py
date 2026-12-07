@@ -28,6 +28,8 @@ def connect(path: Path | str = DB_PATH) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript((HERE / "schema.sql").read_text(encoding="utf-8"))
+    if "finish" not in {r["name"] for r in conn.execute("PRAGMA table_info(calls)")}:   # a DB from before finishes
+        conn.execute("ALTER TABLE calls ADD COLUMN finish TEXT")
     return conn
 
 

@@ -12,8 +12,10 @@ VARIED = ("full", "force", "anti_eco")     # an eco or pistol strat may repeat: 
 
 
 def select(strats: list[dict], stats: dict, ctx: dict, history: list[dict], playbook: dict,
-           rng: random.Random | None = None, exclude: set[str] = frozenset()) -> tuple[dict | None, str]:
+           rng: random.Random | None = None, exclude: set[str] = frozenset(),
+           recent: list[str] = ()) -> tuple[dict | None, str]:
     """(strat, round_type actually used). `history` is this half's calls, oldest first: [{"strat_id", "family"}].
+    `recent` is the strat ids of the last calls on this map+side across matches: each one makes a strat less likely.
     `stats[(strat_id, round_type, party_size)] = (wins, losses)` for this map+side. None when the map has nothing."""
     rng = rng or random.Random()
     cfg = playbook["selector"]
@@ -45,9 +47,29 @@ def select(strats: list[dict], stats: dict, ctx: dict, history: list[dict], play
         return home, rt
     a, b = cfg.get("prior", {}).get("alpha", 1), cfg.get("prior", {}).get("beta", 1)
     if cfg.get("max_alternatives"):              # a few strats get enough rounds to learn; untried ones rank 0.5
-        alts = sorted((s for s in cands if s is not home), key=lambda s: -(wl(s)[0] + a) / (sum(wl(s)) + a + b))
+        alts = [s for s in cands if s is not home]
+        rng.shuffle(alts)                        # untried strats all tie at 0.5: without this the playbook order won
+        alts.sort(key=lambda s: -(wl(s)[0] + a) / (sum(wl(s)) + a + b))
         cands = ([home] if home else []) + alts[:cfg["max_alternatives"]]
-    return max(cands, key=lambda s: rng.betavariate(wl(s)[0] + a, wl(s)[1] + b)), rt
+    fade = cfg.get("recent_fade", 1)
+    return max(cands, key=lambda s: rng.betavariate(wl(s)[0] + a, wl(s)[1] + b) * fade ** list(recent).count(s["id"])), rt
+
+
+FINISH_FAMILIES = ("split", "execute", "fake")
+
+
+def finish(strat: dict, strats: list[dict], rt: str, playbook: dict, rng: random.Random,
+           recent: list[str] = ()) -> dict | None:
+    """The house default on a full or force buy ends in a hit: "Default into A split". The finish is a split, execute
+    or fake of the same map+side, the least used of `recent` (finish ids of the last calls) first."""
+    if rt not in ("full", "force") or playbook.get("house_defaults", {}).get(f"{strat['map']}_{strat['side']}") != strat["id"]:
+        return None
+    cands = [s for s in strats if s["map"] == strat["map"] and s["side"] == strat["side"] and s.get("enabled", 1)
+             and s["family"] in FINISH_FAMILIES and "full" in s["round_types"]]
+    if not cands:
+        return None
+    rng.shuffle(cands)
+    return min(cands, key=lambda s: list(recent).count(s["id"]))
 
 
 def slot_cost(player: dict, slot: str) -> int:

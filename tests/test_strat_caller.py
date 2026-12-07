@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 from strat_caller import db, profile
 from strat_caller.profile import TICKRATE, aggregate, round_record, round_type
@@ -107,3 +108,21 @@ def test_learn_during_a_run_runs_again(monkeypatch):
     monkeypatch.setitem(web._job, "state", "running")
     web._learn_until_idle()
     assert len(calls) == 2 and "again" not in web._job
+
+
+def test_full_buys_vary_and_the_house_default_ends_in_a_hit():
+    import random
+    from collections import Counter
+    from strat_caller import bot, selector
+    pb = json.loads((Path(__file__).parent.parent / "strat_caller" / "playbook.json").read_text(encoding="utf-8"))
+    strats, rng, recent, fins, called = pb["strats"], random.Random(7), [], [], Counter()
+    for i in range(30):
+        s, rt = selector.select(strats, {}, {"map": "de_inferno", "side": "T", "round_type": "full", "party_size": 5},
+                                [], pb, rng, recent=recent[-20:])
+        f = selector.finish(s, strats, rt, pb, rng, fins[-20:])
+        recent.append(s["id"]), fins.append(f and f["id"]), called.update([bot.label(s, f)])
+        assert (f is not None) == (s["id"] == pb["house_defaults"]["de_inferno_T"])
+    assert len(called) >= 8 and max(called.values()) <= 8, called    # was: house default most rounds + the same 3
+    assert sum(k.startswith("Default into") for k in called) >= 3
+    assert bot.label(next(s for s in strats if s["id"] == "inferno_t_house_default"),
+                     next(s for s in strats if s["id"] == "inferno_t_split_a")) == "Default into A split"

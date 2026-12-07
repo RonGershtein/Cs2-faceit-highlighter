@@ -68,11 +68,14 @@ def load_stats(conn, map_name: str, side: str) -> dict:
 BUY_WORD = {"pistol": "Pistol", "eco": "Eco", "force": "Force buy", "full": "Full buy", "anti_eco": "Anti-eco"}
 
 
-def embed(strat: dict, rt: str, ft: gsi.Freezetime, note: str = "", why: str = "") -> discord.Embed:
-    e = discord.Embed(title=f"{BUY_WORD.get(rt, rt)} · {label(strat)}", description=cap(layout(strat)),
+def embed(strat: dict, rt: str, ft: gsi.Freezetime, note: str = "", why: str = "",
+          fin: dict | None = None) -> discord.Embed:
+    e = discord.Embed(title=f"{BUY_WORD.get(rt, rt)} · {label(strat, fin)}", description=cap(layout(strat)),
                       color=0xE8A33D if ft.side == "T" else 0x4A90D9)
     if why:
         e.add_field(name="Buy", value=why, inline=False)
+    if fin:
+        e.add_field(name=f"Then: {fin['name']}", value=fin.get("call_full") or fin["call"], inline=False)
     e.add_field(name="Positions", value="\n".join(f"**{sl['slot']}** · {sl['pos']}" for sl in strat["slots"]), inline=False)
     if strat.get("utility"):
         e.add_field(name="Utility", value=", ".join(strat["utility"]), inline=False)
@@ -124,15 +127,25 @@ def cap(text: str) -> str:
     return text[:1].upper() + text[1:]          # str.capitalize would lowercase "A" and "B"
 
 
-def label(strat: dict) -> str:
-    """Short spoken name: "House T default — the one we always run" -> "Default", "A split, long + cat" -> "A split"."""
+def label(strat: dict, fin: dict | None = None) -> str:
+    """Short spoken name: "House T default — the one we always run" -> "Default", "A split, long + cat" -> "A split".
+    With a finish: "Default into A split", "Default into fake B, hit A"."""
     name = re.split(r" —|,", strat["name"])[0].strip()
-    return re.sub(r"^House (T |CT )?(default|variant)", lambda m: m.group(2).capitalize(), name)
+    name = re.sub(r"^House (T |CT )?(default|variant)", lambda m: m.group(2).capitalize(), name)
+    return f"{name} into {finish_label(fin)}" if fin else name
 
 
-def spoken(rt: str, strat: dict) -> str:
+def finish_label(fin: dict) -> str:
+    """"A split, apps + mid" -> "A split", "B execute after banana" -> "B execute", "Fake B, hit A" -> "fake B, hit A"."""
+    name = re.split(r" —", fin["name"])[0].strip()
+    if fin["family"] != "fake":
+        name = re.split(r",| after | through apps| via ", name)[0].strip()
+    return name[:1].lower() + name[1:] if name.startswith("Fake") else name
+
+
+def spoken(rt: str, strat: dict, fin: dict | None = None) -> str:
     """The buy, the strat, then how many go where: "Force buy. Default. Two long, one mid, one cat, one tunnels"."""
-    buy, name = BUY_WORD.get(rt, rt), label(strat)
+    buy, name = BUY_WORD.get(rt, rt), label(strat, fin)
     head = name if name.split()[0].lower() == buy.split()[0].lower() else f"{buy}. {name}"   # "Pistol B" says the buy
     return ". ".join(x for x in (head, cap(layout(strat))) if x)
 
@@ -151,10 +164,15 @@ def ct_call(rt: str, their: str) -> str:
 CT_CALLS = sorted({ct_call(rt, th) for rt in ("pistol", "eco", "force", "full", "anti_eco") for th in THEIR_BUY})
 
 
-def spoken_variants(strat: dict) -> list[str]:
-    """Every text a strat can be spoken with (a full-buy strat also serves anti-eco rounds)."""
+def spoken_variants(strat: dict, strats: list[dict] = (), playbook: dict | None = None) -> list[str]:
+    """Every text a strat can be spoken with (a full-buy strat also serves anti-eco rounds, a house default its finishes)."""
     rts = set(strat["round_types"]) | ({"anti_eco"} if "full" in strat["round_types"] else set())
-    return [spoken(rt, strat) for rt in sorted(rts)]
+    out = [spoken(rt, strat) for rt in sorted(rts)]
+    if playbook and playbook.get("house_defaults", {}).get(f"{strat['map']}_{strat['side']}") == strat["id"]:
+        out += [spoken(rt, strat, f) for rt in sorted(rts & {"full", "force"}) for f in strats
+                if f["map"] == strat["map"] and f["side"] == strat["side"] and f.get("enabled", 1)
+                and f["family"] in selector.FINISH_FAMILIES and "full" in f["round_types"]]
+    return out
 
 
 async def tts_file(text: str, budget: float = MAX_CALL_S) -> Path:
@@ -308,31 +326,34 @@ class Caller(discord.Client):
         players = self.roster()
         party = len(players) or 5            # nobody in voice: assume the full five
         ctx = {"map": ft.map, "side": ft.side, "round_type": rt, "party_size": party}
+        last = self.conn.execute("SELECT strat_id, finish FROM calls WHERE map=? AND side=? ORDER BY id DESC LIMIT ?",
+                                 (ft.map, ft.side, self.playbook["selector"].get("recent_calls", 20))).fetchall()
         strat, used_rt = selector.select(self.strats, load_stats(self.conn, ft.map, ft.side), ctx, self.history,
-                                         self.playbook, self.rng, exclude)
+                                         self.playbook, self.rng, exclude, [r["strat_id"] for r in last])
         if strat is None:                     # a map without strats still gets the buy
             if speak:
                 asyncio.create_task(self.speak(BUY_WORD.get(rt, rt), self.ft_deadline(ft)))
             if self.channel:
                 await self.channel.send(f"**{BUY_WORD.get(rt, rt)}** · {why}\nNo strat for {ft.map} {ft.side}")
             return
+        fin = selector.finish(strat, self.strats, used_rt, self.playbook, self.rng, [r["finish"] for r in last])
         assignment = (selector.assign(strat, players, self.playbook["slots"]) if players
                       else [(sl, None) for sl in strat["slots"]])   # nobody in voice: show the slots unassigned
         self.history.append({"strat_id": strat["id"], "family": strat["family"]})
         with self.conn:
             cur = self.conn.execute(
-                "INSERT INTO calls (map, round_num, ct_score, t_score, side, round_type, strat_id, party_size, "
-                "assignment, called_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (ft.map, ft.round_num, ft.ct_score, ft.t_score, ft.side, used_rt, strat["id"], party,
+                "INSERT INTO calls (map, round_num, ct_score, t_score, side, round_type, strat_id, finish, party_size, "
+                "assignment, called_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (ft.map, ft.round_num, ft.ct_score, ft.t_score, ft.side, used_rt, strat["id"], fin and fin["id"], party,
                  json.dumps({s["slot"] + ":" + s["pos"]: (p or {}).get("id") for s, p in assignment}),
                  datetime.now(timezone.utc).isoformat()))
         if replace and self.last and self.last["ft"] is ft:   # /skip and /eco replace this round's call
             self.conn.execute("DELETE FROM calls WHERE id=?", (self.last["call_id"],))
         self.last = {"ft": ft, "strat": strat, "rt": rt, "assignment": assignment, "call_id": cur.lastrowid,
-                     "note": note, "why": why}
+                     "note": note, "why": why, "fin": fin}
         if speak:   # the buy word first ("Eco"), then the strat: the buy is decided before anyone moves
-            asyncio.create_task(self.speak(spoken(rt, strat), self.ft_deadline(ft)))   # the money's buy, even on a fallback strat
-        self.last_embed = embed(strat, rt, ft, note, why)
+            asyncio.create_task(self.speak(spoken(rt, strat, fin), self.ft_deadline(ft)))   # the money's buy, even on a fallback strat
+        self.last_embed = embed(strat, rt, ft, note, why, fin)
         if self.channel:
             await self.channel.send(embed=self.last_embed)
 
@@ -451,7 +472,7 @@ class Caller(discord.Client):
         asyncio.create_task(self.warm_tts())
 
     async def warm_tts(self) -> None:
-        texts = [t for s in self.strats if s["side"] == "T" for t in spoken_variants(s)] + CT_CALLS   # cached on disk
+        texts = [t for s in self.strats if s["side"] == "T" for t in spoken_variants(s, self.strats, self.playbook)] + CT_CALLS   # cached on disk
         gate, failed = asyncio.Semaphore(4), []               # 4 at a time: one by one took an hour with the retries
 
         async def one(text: str) -> None:

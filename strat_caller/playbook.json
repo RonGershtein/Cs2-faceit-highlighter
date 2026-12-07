@@ -131,9 +131,11 @@
     },
     "house_default_floor": {
       "desc": "On full/force rounds, if the map+side has a house_default, give it a minimum selection share until it has this many rounds of data. A default only pays off once it is automatic.",
-      "min_share": 0.7,
+      "min_share": 0.4,
       "until_rounds": 30
-    }
+    },
+    "recent_fade": 0.6,
+    "recent_calls": 20
   },
   "strats": [
     {
