@@ -360,22 +360,37 @@ def test_build_cfg_does_not_toggle_the_demo_ui():
     assert "demoui" not in text
 
 
-def test_bar_ratio_spots_the_demo_panel():
+def test_panel_top_finds_old_and_new_panels():
     import numpy as np
-    from backend.record import DEMO_BAR_RATIO, bar_ratio
+    from backend.record import DEMO_BAR_SCAN, panel_top
     rng = np.random.default_rng(1)
-    scene = rng.integers(60, 200, (40, 1920))
-    panel = scene.copy()
-    panel[18:] = panel[18:] * 0.55                              # darkened from its top edge (row 1034) down
-    assert bar_ratio(scene) > 0.9 and bar_ratio(panel) < DEMO_BAR_RATIO
+    scene = rng.integers(60, 200, (1080 - DEMO_BAR_SCAN, 1920))
+    assert panel_top(scene) is None
+    for edge in (1032, 981):                                    # the old panel, and the taller one with the skull row
+        panel = scene.copy()
+        panel[edge - DEMO_BAR_SCAN:] = panel[edge - DEMO_BAR_SCAN:] * 0.55
+        assert panel_top(panel) == edge
 
 
 def test_crop_demo_bar_keeps_the_top_right():
     from backend.record import crop_demo_bar_args
-    args = crop_demo_bar_args(Path("a.mp4"), Path("b.mp4"), 1920, 1080)
+    args = crop_demo_bar_args(Path("a.mp4"), Path("b.mp4"), 1920, 1080, 1032)
     vf = args[args.index("-vf") + 1]
-    assert vf == "crop=1834:1032:86:0,scale=1920:1080,setsar=1"          # 48 rows off the bottom, the killfeed corner kept
+    assert vf == "crop=1830:1030:90:0,scale=1920:1080,setsar=1"          # the panel off the bottom, the killfeed corner kept
     assert args[args.index("-c:a") + 1] == "copy"
+    args = crop_demo_bar_args(Path("a.mp4"), Path("b.mp4"), 1920, 1080, 981)
+    vf = args[args.index("-vf") + 1]
+    assert vf.startswith("crop=1738:978:182:0")
+
+
+def test_build_cfg_turns_the_demo_panel_off_and_back_on():
+    text, _ = build_cfg([hl(0, 5000, 5600)], Path("C:/x/raw"), {}, {}, 64)
+    lines = text.split("\r\n")
+    assert "demo_ui_mode 0" in lines and "mirv_cmd addAtTick 1 demo_ui_mode 0" in lines
+    assert lines.index("mirv_cmd addAtTick 5664 demo_ui_mode 2") < lines.index("mirv_cmd addAtTick 5728 quit")
+    text, _ = build_cfg([hl(0, 5000, 5600)], Path("C:/x/raw"), {}, {}, 64, next_cfg="next")
+    assert "demo_ui_mode 2" not in text                         # the next demo is still recording
+
 
 def test_build_cfg_hud_is_the_kill_feed_only_by_default():
     text, _ = build_cfg([hl(0, 5000, 5600)], Path("C:/x/raw"), {}, {}, 64)

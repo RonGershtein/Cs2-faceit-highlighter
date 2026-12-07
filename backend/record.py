@@ -518,6 +518,9 @@ def build_cfg(hs: list[dict], raw_dir: Path, names: dict[str, str], cfg: dict, t
         "mirv_cmd clear", "mirv_cmd enabled 1",
         # CS2 1.41.9.x crashes (engine2.dll) ~3 s into a FACEIT demo, which starts paused; resuming as it loads avoids it
         "mirv_cmd addAtTick 0 demo_resume",
+        # demo_ui_mode sets the playback panel (0 off, 1 minimal, 2 full); `demoui` only toggles it. Again once the
+        # demo is loaded, in case loading opened it
+        "demo_ui_mode 0", "mirv_cmd addAtTick 1 demo_ui_mode 0",
     ]
     seqs = []
     prev_end = 0
@@ -586,6 +589,8 @@ def build_cfg(hs: list[dict], raw_dir: Path, names: dict[str, str], cfg: dict, t
                      "type": h["type"], "round": h["round"], "player": player, "description": h["description"],
                      "player_steamid": str(h["player"]), **({"swoop": swoop, "swoop_cfg": swoop_cfg} if swoop else {})})
         prev_end = end
+    if not next_cfg:   # the user's own demo watching gets the full panel back
+        lines.append(f"mirv_cmd addAtTick {prev_end + tickrate} demo_ui_mode 2")
     if next_cfg:
         lines.append(f"mirv_cmd addAtTick {prev_end + 2 * tickrate} exec {next_cfg}")   # as long as the quit: HLAE finishes the file
     elif cfg.get("record_close_game", True):
@@ -680,57 +685,65 @@ def encode_one(s: dict, out_dir: Path, tickrate: int) -> dict | None:
     r = subprocess.run(args, capture_output=True, text=True)
     if r.returncode != 0 or not out.exists():
         shutil.copyfile(video, out)
-    if has_demo_bar(out):
-        crop_demo_bar(out)
+    top = demo_bar_top(out)
+    if top is not None:
+        crop_demo_bar(out, top)
     entry = {**planned_entry(s, tickrate), "size": out.stat().st_size, "audio": bool(wavs)}
     return check_length(entry, out)
 
 
 # CS2's demo playback panel along the bottom of the picture. `demoui` only toggles it and CS2 has changed whether a
-# demo opens it, so a recording is checked instead: below the panel's top edge the picture is darkened to about half,
-# on the same row in every frame (measured 2026-12-03: clips with it 0.27-0.63, clean clips 0.99-1.02).
-DEMO_BAR_TOP = 1032 / 1080
+# demo opens it, so a recording is checked instead: from the panel's top edge down the picture is darkened to about
+# half. The edge moves with CS2's layout (row 1032 of 1080 until 2026-12-03, about 981 with the skull row on
+# 2026-12-07), so it is searched for. Measured: rows under the edge 0.1-0.63 of the rows above, clean clips >= 0.99.
+DEMO_BAR_SCAN = 940          # 1080p row where the search starts; the panel has never reached higher
 DEMO_BAR_RATIO = 0.75
+DEMO_BAR_GAP = 6             # a row is compared with the row this far above it
 
 
-def bar_ratio(strip: "np.ndarray") -> float:
-    """How dark the rows just under the panel's top edge are next to the rows just above it, median over the
-    columns. `strip`: rows 1016-1055 of a 1080p frame in gray. Pure function; unit-tested."""
+def panel_top(strip: "np.ndarray") -> int | None:
+    """The 1080p row where the demo panel starts, or None when the picture is not darkened anywhere. `strip`: rows
+    DEMO_BAR_SCAN-1079 of a 1080p frame in gray. Pure function; unit-tested."""
     import numpy as np
-    s = strip.astype(float)
-    return float(np.median((s[21:28].mean(axis=0) + 1) / (s[8:15].mean(axis=0) + 1)))
+    s = strip.astype(float) + 1
+    ratios = np.median(s[DEMO_BAR_GAP:] / s[:-DEMO_BAR_GAP], axis=1)
+    dark = np.flatnonzero(ratios < DEMO_BAR_RATIO)
+    return DEMO_BAR_SCAN + DEMO_BAR_GAP + int(dark[0]) if dark.size else None
 
 
-def has_demo_bar(path: Path, samples: int = 5) -> bool:
+def demo_bar_top(path: Path, samples: int = 5) -> int | None:
+    """The 1080p row the demo panel starts at in most sampled frames (the highest of them), or None."""
     import numpy as np
     from . import cinematic as cine
     secs = cine.probe_video(FFMPEG_DIR / "bin" / "ffprobe.exe", path)["duration"]
-    ratios = []
+    rows = 1080 - DEMO_BAR_SCAN
+    tops = []
     for k in range(samples):
         r = subprocess.run([str(FFMPEG_EXE), "-v", "error", "-ss", f"{secs * (k + 0.5) / samples:.2f}", "-i", str(path),
-                            "-frames:v", "1", "-vf", "scale=1920:1080,crop=1920:40:0:1016,format=gray",
+                            "-frames:v", "1", "-vf", f"scale=1920:1080,crop=1920:{rows}:0:{DEMO_BAR_SCAN},format=gray",
                             "-f", "rawvideo", "-"], capture_output=True)
-        if len(r.stdout) == 1920 * 40:
-            ratios.append(bar_ratio(np.frombuffer(r.stdout, np.uint8).reshape(40, 1920)))
-    return bool(ratios) and float(np.median(ratios)) < DEMO_BAR_RATIO
+        if len(r.stdout) == 1920 * rows:
+            tops.append(panel_top(np.frombuffer(r.stdout, np.uint8).reshape(rows, 1920)))
+    found = [t for t in tops if t is not None]
+    return min(found) if found and len(found) * 2 > len(tops) else None
 
 
-def crop_demo_bar_args(src: Path, dst: Path, width: int, height: int) -> list[str]:
-    """Cut the panel off the bottom and the same share off the left (the killfeed is top right), back to full size.
-    Pure function; unit-tested."""
-    h = int(height * DEMO_BAR_TOP) // 2 * 2
+def crop_demo_bar_args(src: Path, dst: Path, width: int, height: int, top: int) -> list[str]:
+    """Cut the panel (from 1080p row `top` down) off the bottom and the same share off the left (the killfeed is top
+    right), back to full size. Pure function; unit-tested."""
+    h = int(height * (top - 2) / 1080) // 2 * 2       # 2 rows of margin above the edge
     w = int(width * h / height) // 2 * 2
     return [str(FFMPEG_EXE), "-y", "-v", "error", "-i", str(src), "-vf", f"crop={w}:{h}:{width - w}:0,scale={width}:{height},setsar=1",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "copy",
             "-movflags", "+faststart", str(dst)]
 
 
-def crop_demo_bar(path: Path) -> bool:
+def crop_demo_bar(path: Path, top: int) -> bool:
     """Re-encode a clip without the demo panel, in place; the clip is left as it was if FFmpeg fails."""
     from . import cinematic as cine
     v = cine.probe_video(FFMPEG_DIR / "bin" / "ffprobe.exe", path)
     tmp = path.with_suffix(".nobar.mp4")
-    r = subprocess.run(crop_demo_bar_args(path, tmp, v["width"], v["height"]), capture_output=True, text=True)
+    r = subprocess.run(crop_demo_bar_args(path, tmp, v["width"], v["height"], top), capture_output=True, text=True)
     if r.returncode != 0 or not tmp.exists() or tmp.stat().st_size == 0:
         print(f"[record] could not cut the demo panel off {path.name}: {r.stderr[-300:]}", flush=True)
         tmp.unlink(missing_ok=True)
