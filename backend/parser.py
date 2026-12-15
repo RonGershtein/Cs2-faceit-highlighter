@@ -532,12 +532,16 @@ def _compute_stats(players: list[dict], rounds: list[dict], kills: list[dict], h
             st[sid][f"mk{c}"] += 1
 
     if hurt is not None and len(hurt):
+        health: dict[tuple[int, str | None], int] = {}   # (round, victim) -> health after the last hit
         for _, r in hurt.iterrows():
             tick = int(r["tick"])
             rnd = _round_for_tick(rounds, tick)
             if rnd is None:
                 continue
             a, v = _sid(r.get("attacker_steamid")), _sid(r.get("user_steamid"))
+            # dmg_health includes overkill; falls, the bomb and teammates lower the health too, so track it before the skips
+            before = health.get((rnd, v), 100)
+            health[(rnd, v)] = int(r["health"])
             if not a or a not in st or a == v:
                 continue
             rteams = rounds[rnd - 1]["teams"]
@@ -547,7 +551,7 @@ def _compute_stats(players: list[dict], rounds: list[dict], kills: list[dict], h
                 dmg = int(r.get("dmg_health", 0) or 0)
             except (TypeError, ValueError):
                 dmg = 0
-            st[a]["damage"] += min(dmg, 100)
+            st[a]["damage"] += max(0, min(dmg, before - int(r["health"])))
 
     out = []
     for s in st.values():
