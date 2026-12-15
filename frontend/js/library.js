@@ -220,11 +220,15 @@
     half: 'A caster line about every second play: the better play of each two.', all: 'A caster line after every play.' };
   const setCasters = segment('multi-casters-seg', 'multi-casters', (v) => { $('multi-casters-hint').textContent = CASTER_HINT[v] + (v === 'off' ? '' : ' Never on every kill, never two at once; the song keeps its sync.'); });
   setCasters('off');
+  const HUD_HINT = { regular: 'Title, kill counter and player card.', major: 'Like a Major broadcast: scoreboard, live map, every player and your photo, with the real match data. A clip whose demo is gone keeps the regular look.' };
+  const setHud = segment('multi-hud-seg', 'multi-hud', (v) => { $('multi-hud-hint').textContent = HUD_HINT[v]; });
+  setHud('regular');
   async function loadMontageLook() {   // the choices made last time
     try {
       const c = await API.getConfig();
       setSlow(c.montage_slow || 'song');
       setCasters(c.montage_casters || 'off');
+      setHud(c.cine_hud || 'regular');
       $('multi-grade').value = c.cine_look === false ? 'off' : (c.cine_grade || 'teal_orange');
       $('multi-trans').value = c.montage_transition || 'mixed';
       $('multi-outro').checked = c.montage_outro !== false;
@@ -234,7 +238,7 @@
   }
   function montageLook() {
     const g = $('multi-grade').value;
-    return { montage_slow: $('multi-slow').value, montage_casters: $('multi-casters').value, montage_transition: $('multi-trans').value, montage_outro: $('multi-outro').checked, montage_potm: $('multi-potm').checked,
+    return { cine_hud: $('multi-hud').value, montage_slow: $('multi-slow').value, montage_casters: $('multi-casters').value, montage_transition: $('multi-trans').value, montage_outro: $('multi-outro').checked, montage_potm: $('multi-potm').checked,
       montage_swoop: $('multi-swoop').checked, cine_look: g !== 'off', ...(g !== 'off' ? { cine_grade: g } : {}) };
   }
   $('multi-cine').addEventListener('change', syncMultiStyle);

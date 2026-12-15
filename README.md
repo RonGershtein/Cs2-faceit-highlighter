@@ -185,6 +185,12 @@ highlights you ticked (those are remade). Takes ~10-20 s per clip
 - **Effects:** zoom punch and flash on each kill, vignette, fade in/out, and a **colour grade**: *teal & orange*
   (film contrast, warm highlights, teal shadows), *dark cinematic* (crushed blacks, less colour, cool) or *classic*.
   The grades are 3D LUTs the app makes itself (`data/luts/`).
+- **Look: regular or Major.** *Major* turns a clip into a tournament broadcast with the match's real data: scoreboard
+  with your team against the FACEIT opponent, live map, every player's health, money, weapon and grenades, the
+  player's photo where the player cam would be, a kill feed in the same style and the sponsor's box. Every other option (music, slow
+  motion, grade...) stays the same; the title, kill counter, player card and clutch odds make room for it. Needs the demo
+  once (what it shows is saved beside the clip); a clip without it keeps the regular look. Names in `config.toml`:
+  `major_team`, `major_sponsor`, `major_event`. Not on 9:16 reels or "as recorded" montages.
 - **Clutch odds:** the moment the clutch starts (the last teammate down), a huge **1v3** slams into the middle of the
   screen over a dimmed picture, holds with the round and the score from your side, then shrinks and flies to the top
   left, where it counts down with each kill. The title names the play by its kills
@@ -252,6 +258,7 @@ something is recording or rendering. Clips and montages are deleted in the Highl
 | `render_parallel` | 3 | montage plays rendered at the same time |
 | `render_while_recording` | true | render the plays already recorded while CS2 records the rest |
 | `render_cache_gb` | 20 | rendered montage plays kept for the next montage or recap (oldest go first) |
+| `major_team`, `major_sponsor`, `major_event` | TX5.GAY, Revolut, PGL Major Singapore 26 | the texts of the Major look |
 | `cine_*` | | every option of the Cinematic dialog (slow motion, pace, effects, text, music, voice); the dialog writes them |
 
 Restart the app after editing the file by hand.
@@ -364,6 +371,8 @@ backend/maps.py          radar calibration (from CS Demo Manager) and world→ra
 backend/launch.py        open CS2 at a tick
 backend/record.py        HLAE + FFmpeg recording pipeline
 backend/cinematic.py     slow-motion + music post-processing
+backend/major.py         the Major look's data: the match around a clip, its FACEIT opponent, CS2's own kill feed
+backend/major_draw.py    draws the Major overlay (Pillow), frame by frame
 backend/songs.py         song analysis: beats, bars, drops, loudness, punch (cached in data/cache/songs)
 backend/sfx.py           sound effects: built-in hit / riser, or the user's own
 frontend/                index.html (library), match.html (viewer), js/replay.js (canvas renderer)

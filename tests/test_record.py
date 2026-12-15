@@ -415,6 +415,11 @@ def test_squad_players_names_and_photos(tmp_path, monkeypatch):
     rec.save_player_photo("", "vALenk", b"p", ".png")
     ps = {p["name"]: p for p in rec.squad_players()}
     assert ps["qwqw"]["photo"] == "765611.jpg" and ps["qwqw"]["card_name"] == "Ron" and ps["vALenk"]["photo"] == "vALenk.png"
+    assert rec.team_photo() is None                                         # the team's picture sits next to the players'
+    rec.save_player_photo("", rec.TEAM_PHOTO, b"t", ".png")
+    assert rec.team_photo() == "team-picture.png" and [p["photo"] for p in rec.squad_players()] == ["765611.jpg", "vALenk.png"]
+    rec.remove_player_photo("", rec.TEAM_PHOTO)
+    assert rec.team_photo() is None
     rec.remove_player_photo("765611", "qwqw")
     assert rec.squad_players()[0]["photo"] is None and json.loads((tmp_path / "players.json").read_text()) == {"765611": {"name": "Ron"}}
     import pytest

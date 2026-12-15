@@ -79,6 +79,11 @@ DEFAULTS: dict = {
     "cine_fade": True,         # fade in/out at the clip edges
     "cine_title": True,        # title card (3K / ACE / clutch, player, map, round)
     "cine_counter": True,      # kill counter in the corner
+    "cine_hud": "regular",     # "regular" (title, kill counter, player card) or "major": a tournament broadcast's overlay with
+                               # the match's real data (scoreboard, radar, every player, his photo; needs the demo once)
+    "major_team": "TX5.GAY",   # the Major look: our team's name (empty: the Squad tab's), the ad and the event
+    "major_sponsor": "Revolut",
+    "major_event": "PGL Major Singapore 26",
     "cine_clutch": True,       # clutches: 1vN counting down at the top left, with the round and the score
     "cine_card": True,         # player card: round avatar (data/players/<steam64>.png, blank until added) + nickname
     "cine_voice": False,       # real caster voice lines from data/voice; per run only (cinematic.PER_RUN_KEYS), never saved

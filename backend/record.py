@@ -1568,10 +1568,22 @@ def _run_session(todo: list[tuple[str, list[dict]]], opts: dict) -> None:
             raise RuntimeError("no video files were produced")
         _set(exported=exported)
         _set(status="done", stage="done", progress=1.0, outputs=all_outputs, warning="; ".join(warnings) or None)
+        threading.Thread(target=_save_match_data, args=([p.get("demo_id") for p in parts],), daemon=True, name="match-data").start()
     except Exception as e:  # noqa: BLE001
         traceback.print_exc()
         _set(status="error", stage="error", error=str(e))
 
+
+
+def _save_match_data(demo_ids: list[str]) -> None:
+    """Keep what the Major look shows next to the new clips, while their demos are still here."""
+    from . import major
+    for demo_id in demo_ids:
+        try:
+            with major._lock(demo_id):
+                major.extract(demo_id, videos_index(demo_id).get("videos", []))
+        except Exception:  # noqa: BLE001 - only the Major look needs it, and it tries again when it is used
+            traceback.print_exc()
 
 
 GAME_GONE_CHECKS = 5   # consecutive "CS2 is not running" checks (about a second apart) before a session ends
@@ -1925,6 +1937,15 @@ def photo_key(steamid: str, name: str) -> str:
     """A member's photo file name: the Steam ID, else the name with only letters and digits. Pure function."""
     sid = re.sub(r"\D", "", str(steamid or ""))[:20]
     return sid or re.sub(r"[^A-Za-z0-9_-]", "", str(name or ""))[:32]
+
+
+TEAM_PHOTO = "team-picture"   # the team's own picture is kept with the players' photos under this name
+
+
+def team_photo() -> str | None:
+    from . import cinematic as cine
+    f = cine._photo_named(TEAM_PHOTO) if cine.PLAYERS_DIR.is_dir() else None
+    return f.name if f else None
 
 
 def save_player_photo(steamid: str, name: str, data: bytes, ext: str) -> str:
@@ -3169,6 +3190,9 @@ def _render_song_montage(plays: list[tuple[str, dict]], overrides: dict | None, 
             pieces.append(Path(nv["cine_path"]) if nv.get("cine_path") else VIDEOS_DIR / demo_id / nv["cine"])
             infos.append({**nv["cine_info"], "_play": i})
         cached = {Path(nv["cine_path"]) for nv in results if nv.get("cine_path")}
+        plain = sum(1 for nv in results if nv.get("no_match_data"))
+        if plain:
+            _squad_job["note"] = f"{plain} of {len(results)} plays kept the regular look: their demo is gone"
         if potm_nv is not None:
             _squad_job["piece"] = "making the play of the montage"
             pd, pv = plays[potm]
@@ -3574,6 +3598,8 @@ def squad_intro(kind: str, plays: list[tuple[str, dict]], dates: dict[str, str |
 
 def _save_montage(out: Path, entry: dict) -> None:
     """Add a finished video to the montages index and copy it to <export folder>/montages (entry["exported"])."""
+    if _squad_job.get("note"):
+        entry["note"] = _squad_job["note"]
     _write_montages(montages_index() + [entry])
     try:
         cfg = load_config()

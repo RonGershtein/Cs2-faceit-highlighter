@@ -4,12 +4,14 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let members = [], loaded = false, dirty = false;
+  const team = { name: 'team-picture', photo: null };   // stored with the players' photos (record.TEAM_PHOTO)
 
   async function load() {
     try {
       const r = await API.squadPlayers();
       members = r.members.map(m => ({ ...m }));
       $('sq-team').value = r.team || ''; $('sq-intro').checked = r.intro !== false;
+      team.photo = r.team_photo;
       loaded = true; dirty = false; $('sq-save').disabled = false; render();
     } catch (e) {   // saving now would write an empty squad over the real one
       $('sq-save').disabled = true;
@@ -20,7 +22,13 @@
   function face(m) {
     return m.photo ? `<div class="face"><img src="${API.playerPhotoUrl(m.photo)}" alt=""></div>` : `<div class="face" aria-hidden="true">${esc(initials(m))}</div>`;
   }
+  function renderTeam() {
+    $('sq-team-photo').innerHTML = `${team.photo ? face(team) : `<div class="face" aria-hidden="true">${esc(initials({ name: $('sq-team').value }))}</div>`}
+      <div class="row"><button class="small" id="sq-team-pick" title="choose the team's picture and adjust it">${team.photo ? 'Change' : 'Add picture'}</button>
+        ${team.photo ? `<button class="small ghost" id="sq-team-unphoto" title="remove the picture" aria-label="Remove the team's picture">${ic('x')}</button>` : ''}</div>`;
+  }
   function render() {
+    renderTeam();
     $('squad-count').textContent = members.length ? String(members.length) : '';
     if (!members.length) { $('sq-list').innerHTML = '<div class="empty start">No teammates yet. Add the players whose plays should go into squad montages.</div>'; return; }
     $('sq-list').innerHTML = members.map((m, i) => `<div class="sq-card" data-i="${i}" style="animation-delay:${Math.min(i, 8) * 40}ms">
@@ -68,7 +76,13 @@
     const cn = card.querySelector('.sq-card-name');
     cn.disabled = !m.steamid; cn.placeholder = m.name || 'same as in-game';
   });
-  $('sq-team').addEventListener('input', markDirty);
+  $('sq-team').addEventListener('input', () => { markDirty(); renderTeam(); });
+  $('sq-team-photo').addEventListener('click', async (e) => {
+    if (e.target.closest('#sq-team-pick')) pickPhoto(team);
+    if (e.target.closest('#sq-team-unphoto')) {
+      try { await API.deletePlayerPhoto('', team.name); team.photo = null; renderTeam(); } catch (err) { alert(err.message); }
+    }
+  });
   $('sq-intro').addEventListener('change', markDirty);
   $('sq-add').onclick = () => {
     readInputs(); members.push({ name: '', steamid: '', card_name: '', photo: null }); render();
@@ -146,9 +160,9 @@
     $('crop-save').disabled = true; $('crop-msg').textContent = 'saving…';
     try {
       readInputs();
-      if (dirty) await save(true);   // the photo belongs to the saved name / Steam ID
+      if (dirty && target !== team) await save(true);   // the photo belongs to the saved name / Steam ID
       const blob = await new Promise(res => out.toBlob(res, 'image/png'));
-      const t = members.find(x => (target.steamid && x.steamid === target.steamid) || x.name === target.name) || target;
+      const t = target === team ? team : members.find(x => (target.steamid && x.steamid === target.steamid) || x.name === target.name) || target;
       const r = await API.uploadPlayerPhoto(blob, t.steamid || '', t.name || '');
       t.photo = r.photo; $('crop-modal').style.display = 'none'; render();
     } catch (e) { $('crop-msg').textContent = e.message; }

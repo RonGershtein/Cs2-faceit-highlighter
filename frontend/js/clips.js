@@ -344,6 +344,7 @@
       const r = s.result || {};
       el.innerHTML = `${jobName(s)} ready: <b>${esc(r.description || '')}</b>${r.seconds ? ` (${fmtLen(r.seconds)})` : ''} <button class="small primary" id="montage-watch">${ic('play')} Watch</button>`
         + (r.exported && !String(r.exported).startsWith('export failed') ? ` <span class="muted">saved to ${esc(r.exported)}</span>` : '')
+        + (r.note ? ` <span class="muted">· ${esc(r.note)}</span>` : '')
         + (r.warning ? `<div style="margin-top:6px;color:var(--danger)">${esc(r.warning)}. Open those matches and record them, then make the montage again.</div>` : '');
       showJoined(); await load();
       const made = clips.find(c => c.kind === 'montage' && c.file === r.file);

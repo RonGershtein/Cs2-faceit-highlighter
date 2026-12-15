@@ -37,7 +37,7 @@ CARD_BG = "0x2a2f3a"                   # blank avatar colour
 # cine_* keys of config.toml that the UI can change per job (see options())
 OPTION_KEYS = ("cine_slow", "cine_kills", "cine_smooth", "cine_game_volume", "cine_music_volume", "cine_music",
                "cine_music_sync", "cine_kill_beats", "cine_drop_fx", "cine_sfx", "cine_sfx_volume", "cine_duck", "cine_beat_fx", "cine_trim", "cine_trim_lead", "cine_fast", "cine_skip_waits", "cine_ramp",
-               "cine_impact", "cine_slow_fx", "cine_look", "cine_grade", "cine_clutch", "cine_fade", "cine_title", "cine_counter", "cine_card", "cine_voice",
+               "cine_impact", "cine_slow_fx", "cine_look", "cine_grade", "cine_hud", "cine_clutch", "cine_fade", "cine_title", "cine_counter", "cine_card", "cine_voice",
                "cine_voice_volume", "cine_voice_pick")
 TRIM_MODES = ("off", "cut", "fast")   # dead time between kills: keep / drop / fast-forward
 
@@ -92,6 +92,7 @@ def options(cfg: dict | None = None, overrides: dict | None = None) -> dict:
     out["cine_trim"] = mode if mode in TRIM_MODES else ("cut" if mode in ("1", "true", "yes", "on") else "off")
     out["cine_trim_lead"] = min(15.0, max(0.5, float(out["cine_trim_lead"])))
     out["cine_fast"] = min(30.0, max(1.5, float(out["cine_fast"])))
+    out["cine_hud"] = "major" if out["cine_hud"] == "major" else "regular"
     out["cine_grade"] = out["cine_grade"] if out["cine_grade"] in GRADES else "teal_orange"
     return out
 
@@ -207,6 +208,16 @@ def out_time(segs: list[Seg], t: float) -> float:
             return acc + (t - a) / s
         acc += (b - a) / s
     return acc
+
+
+def src_time(segs: list[Seg], t: float) -> float:
+    """The source second shown at output time t (the inverse of out_time). Pure function; unit-tested."""
+    for a, b, s in segs:
+        n = (b - a) / s
+        if t < n:
+            return a + t * s
+        t -= n
+    return segs[-1][1]
 
 
 def fill_gaps(segs: list[Seg], duration: float, speed: float) -> list[Seg]:
@@ -1014,8 +1025,10 @@ def build_filter(segs: list[Seg], *, fps: float, width: int, height: int, smooth
                  edge_out: str | None = None, reframe: str | None = None, shake: float | None = None,
                  echo: bool = False, pulse: list[float] | None = None, sfx: list[dict] | None = None,
                  music_fx: str = "", music_gain_db: float = 0.0, duck_shots: bool = False, hold: float = 0.0,
-                 slow_fx: list[dict] | None = None) -> str:
-    """slow_fx: the looks of the slow-motion kills [{"src": source time, "at", "from", "fx"}] (slow_fx_chain; "push"
+                 slow_fx: list[dict] | None = None, hud: dict | None = None) -> str:
+    """hud: {"idx": input of the Major overlay's frames, "erase": major.feed_boxes of CS2's own kill feed}: the overlay goes
+    over the finished picture, so the grade and the zooms leave it alone.
+    slow_fx: the looks of the slow-motion kills [{"src": source time, "at", "from", "fx"}] (slow_fx_chain; "push"
     goes into the kill's segment), and the music is not ducked around them (quiet_key). shake: source time of the kill that shakes the picture; echo: an echo on the slowed-down sound of a
     slow-motion kill; pulse: output times of a light flash on the beat; sfx: [{"idx": input, "at": output time,
     "skip": seconds of the file to skip, "vol"}] sound effects mixed in; music_fx: filters for the music (drop_fx);
@@ -1033,7 +1046,7 @@ def build_filter(segs: list[Seg], *, fps: float, width: int, height: int, smooth
     total = total_duration(segs) + pad
     parts, labels = [], []
     for i, (a, b, s) in enumerate(segs):
-        v = f"[0:v]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS"
+        v = f"[0:v]trim=start={a:.3f}:end={b:.3f}{erase_feed(hud['erase'], a, b, width, height) if hud else ''},setpts=PTS-STARTPTS"
         au = f"[0:a]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS"
         cut_before = i > 0 and a > segs[i - 1][1] + 0.01          # footage left out between the two segments
         cut_after = i + 1 < len(segs) and segs[i + 1][0] > b + 0.01
@@ -1102,6 +1115,11 @@ def build_filter(segs: list[Seg], *, fps: float, width: int, height: int, smooth
         parts += _card_chain(card, fps)
         parts.append(f"{cur}[card]overlay=x={card['x']}:y={card['y']}:eof_action=pass[vcard]")
         cur = "[vcard]"
+    if hud:
+        size = "" if (width, height) == (1920, 1080) else f"scale={width}:{height}"
+        parts.append(f"[{hud['idx']}:v]{size or 'null'}[hud]")
+        parts.append(f"{cur}[hud]overlay=eof_action=repeat[vhud]")
+        cur = "[vhud]"
     post = [t["raw"] if "raw" in t else
             _drawtext(t["font"], t["file"], t["size"], t["x"], t["y"], t.get("alpha"), t.get("enable"), t.get("color", "white"))
             for t in texts]
@@ -1154,6 +1172,20 @@ def build_filter(segs: list[Seg], *, fps: float, width: int, height: int, smooth
     else:
         parts.append("[ag]" + (f"apad=pad_dur={hold:.3f}" if hold > 0 else "anull") + "[aout]")
     return ";".join(parts)
+
+
+def erase_feed(boxes: list[tuple[float, float, int, int]], a: float, b: float, width: int, height: int) -> str:
+    """Filters that paint over CS2's kill feed in the footage between a and b (source seconds): delogo fills each box
+    from the picture around it. boxes: major.feed_boxes, measured on 1920x1080. Pure function; unit-tested."""
+    from .major import FEED_RIGHT, FEED_TOP
+    k, out = height / 1080, ""
+    for t0, t1, w, h in boxes:
+        if t1 <= a or t0 >= b:
+            continue
+        x1 = min(width - 2, width - round((1920 - FEED_RIGHT) * k))
+        x0, y0 = max(2, x1 - round(w * k)), round(FEED_TOP * k)
+        out += f",delogo=x={x0}:y={y0}:w={x1 - x0}:h={round(h * k)}:enable='between(t\\,{t0:.3f}\\,{t1:.3f})'"
+    return out
 
 
 def _circle_alpha(d: int) -> str:
@@ -1415,14 +1447,17 @@ def plan_voices(segs: list[Seg], kills: list[float], total: float, highlight: di
 BELOW_NORMAL_PRIORITY_CLASS = 0x00004000   # Windows process priority
 
 
-def run_ffmpeg_with_progress(args: list[str], total_seconds: float, on_fraction, low_priority: bool = False) -> tuple[int, str]:
-    """Run an ffmpeg command, reporting the encoded position as a fraction of `total_seconds` through
+def run_ffmpeg_with_progress(args: list[str], total_seconds: float, on_fraction, low_priority: bool = False,
+                             feed=None) -> tuple[int, str]:
+    """feed: an iterable of bytes written to the command's input pipe:0 (raw video frames).
+    Run an ffmpeg command, reporting the encoded position as a fraction of `total_seconds` through
     `-progress pipe:1`. Returns (return code, stderr tail). low_priority: below normal priority on Windows, so it
     only takes the CPU time the game leaves."""
     cmd = list(args)
     cmd[1:1] = ["-v", "error", "-nostats", "-progress", "pipe:1"]     # right after the executable, before -y
     flags = BELOW_NORMAL_PRIORITY_CLASS if low_priority and os.name == "nt" else 0
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE if feed is not None else None, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, encoding="utf-8", errors="replace",
                             creationflags=flags)
     _running_procs.add(proc)
     err_chunks: list[str] = []
@@ -1432,6 +1467,22 @@ def run_ffmpeg_with_progress(args: list[str], total_seconds: float, on_fraction,
             err_chunks.append(chunk)
     t = threading.Thread(target=drain, daemon=True)
     t.start()
+    failed: list[BaseException] = []
+
+    def write() -> None:
+        try:
+            for frame in feed:
+                try:
+                    proc.stdin.buffer.write(frame)
+                except (OSError, ValueError):     # FFmpeg has all it needs (or failed: its return code tells)
+                    return
+            proc.stdin.buffer.close()
+        except Exception as e:  # noqa: BLE001 - raised below; FFmpeg would wait for the next frame forever
+            failed.append(e)
+            proc.kill()
+    w = threading.Thread(target=write, daemon=True) if feed is not None else None
+    if w:
+        w.start()
     last = -1.0
     try:
         for line in proc.stdout:   # key=value lines; out_time_us advances as frames are written
@@ -1446,7 +1497,11 @@ def run_ffmpeg_with_progress(args: list[str], total_seconds: float, on_fraction,
     finally:
         proc.wait()
         t.join(timeout=5)
+        if w:
+            w.join(timeout=5)
         _running_procs.discard(proc)
+    if failed:
+        raise failed[0]
     return proc.returncode, "".join(err_chunks)[-4000:]
 
 
@@ -1567,8 +1622,9 @@ def make_cinematic(ffmpeg: Path, ffprobe: Path, src: Path, dst: Path, kill_times
                    opts: dict, title: tuple[str, str] | None = None, fps_hint: float | None = None,
                    crf: int = 20, highlight: dict | None = None, card: dict | None = None,
                    progress=None, music_later: bool = False, low_priority: bool = False,
-                   score: tuple[int, int] | list[int] | None = None, clutch_at: float | None = None) -> dict:
-    """low_priority: FFmpeg runs below normal priority (it renders while CS2 records and must not slow it down).
+                   score: tuple[int, int] | list[int] | None = None, clutch_at: float | None = None, hud=None) -> dict:
+    """hud: a major_draw.Overlay of the clip (the Major look), drawn for the moment of the match each frame shows.
+    low_priority: FFmpeg runs below normal priority (it renders while CS2 records and must not slow it down).
     music_later: a montage piece; no music now (one song goes over the joined montage), game audio already
     at the music mix level. The result has "hits" (output seconds of the slow-motion kills) and "duck" (output
     windows of the voice lines) for laying that song.
@@ -1672,6 +1728,12 @@ def make_cinematic(ffmpeg: Path, ffprobe: Path, src: Path, dst: Path, kill_times
         args += ["-i", str(sfx.file_for(slot))]
         fx_list.append({"idx": n_in, "at": max(0.0, at), "skip": skip, "vol": sfx_vol * SFX_LEVEL[slot]})
         n_in += 1
+    hud_in, hud_frames = None, None
+    if hud:
+        from .major_draw import FPS, HEIGHT, WIDTH
+        args += ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{WIDTH}x{HEIGHT}", "-r", str(FPS), "-i", "pipe:0"]
+        hud_in = {"idx": n_in, "erase": hud.erase()}
+        hud_frames = (hud.frame(src_time(segs, i / FPS)) for i in range(math.ceil(total_out * FPS) + 1))
     beat_fx = bool(opts.get("cine_beat_fx", True))
     pulse = None
     if beat_fx:
@@ -1698,14 +1760,15 @@ def make_cinematic(ffmpeg: Path, ffprobe: Path, src: Path, dst: Path, kill_times
                          edge_in=edge_in, edge_out=edge_out, reframe=REEL_FILTER if reel else None,
                          shake=kills[-1] if beat_fx and kills else None, echo=sfx_on, pulse=pulse, sfx=fx_list,
                          music_fx=music_fx, music_gain_db=float((song_info or {}).get("gain_db") or 0.0),
-                         duck_shots=bool(opts.get("cine_duck", True)), hold=0.25, slow_fx=looks)
+                         duck_shots=bool(opts.get("cine_duck", True)), hold=0.25, slow_fx=looks, hud=hud_in)
     args += ["-filter_complex", graph, "-map", "[vc]", "-map", "[aout]", "-c:v", "libx264", "-preset", "veryfast",
              "-crf", str(crf), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
              "-frames:v", str(round(total_out * fps_out)), "-t", f"{total_out:.6f}", str(dst)]
     t0 = time.time()
     report("encoding", 0.0)
     try:
-        code, err = run_ffmpeg_with_progress(args, total_out, lambda f: report("encoding", f), low_priority=low_priority)
+        code, err = run_ffmpeg_with_progress(args, total_out, lambda f: report("encoding", f), low_priority=low_priority,
+                                             feed=hud_frames)
     finally:
         for p in text_files:
             p.unlink(missing_ok=True)
@@ -1714,6 +1777,8 @@ def make_cinematic(ffmpeg: Path, ffprobe: Path, src: Path, dst: Path, kill_times
     report("done", 1.0)
     effects = [k[5:] for k in ("cine_ramp", "cine_impact", "cine_look", "cine_fade", "cine_title", "cine_counter")
                if opts.get(k)]
+    if hud:
+        effects.append("Major look")
     if card_spec:
         effects.append("card" + (" (photo)" if card.get("photo") else " (no photo yet)"))
     if mode != "off":
@@ -2224,19 +2289,32 @@ def cinematic_for_video(demo_id: str, video: dict, ffmpeg: Path, ffprobe: Path, 
     ctx = clip_context(demo_id, video["highlight_id"], int(video["start_tick"]), video.get("end_tick"))
     if ctx["highlight"] is None and video.get("ctx"):   # the match was deleted: what was saved with the clip
         ctx = video["ctx"]
+    hud, no_data = None, False
+    if opts["cine_hud"] == "major" and not reel:
+        from . import major, major_draw
+        if progress:
+            progress("reading the match", None)
+        data = major.match_data(demo_id, video)
+        if data:
+            hud = major_draw.Overlay(data, src.parent)
+            opts.update({"cine_title": False, "cine_counter": False, "cine_card": False, "cine_clutch": False})   # it shows all that
+        else:
+            no_data = True
     card = player_card(ctx["highlight"]) if opts.get("cine_card") else None
     title = title_for(ctx["highlight"], ctx["map"], with_player=card is None) if ctx["highlight"] else None
     def make(out: Path) -> dict:
         return make_cinematic(ffmpeg, ffprobe, src, out, ctx["kills"], None if montage_piece else pick_music(opts), opts,
                               title=title, fps_hint=float(cfg.get("record_fps", 60)), crf=int(cfg.get("record_crf", 20)),
                               highlight=ctx["highlight"], card=card, progress=progress, music_later=montage_piece,
-                              low_priority=low_priority, score=ctx.get("score"), clutch_at=ctx.get("clutch_at"))
-    video = dict(video)
+                              low_priority=low_priority, score=ctx.get("score"), clutch_at=ctx.get("clutch_at"), hud=hud)
+    video = {k: x for k, x in video.items() if k != "no_match_data"}
+    if no_data and montage_piece:     # the montage tells how many plays kept the regular look
+        video["no_match_data"] = True
     if montage_piece and not opts.get("cine_voice"):   # voice lines are picked at random: nothing to reuse
         shape = {k: x for k, x in opts.items() if k not in PIECE_IGNORES}
         key = piece_key(src, {"kills": ctx["kills"], "opts": shape, "title": title, "card": card, "score": ctx.get("score"),
                               "clutch": [(ctx["highlight"] or {}).get(k) for k in ("type", "n", "round")] + [ctx.get("clutch_at")],
-                              "photo": _mtime((card or {}).get("photo")), "font": str(find_font()),
+                              "photo": _mtime((card or {}).get("photo")), "hud": hud.signature() if hud else None, "font": str(find_font()),
                               "sfx": sfx.signature() if opts.get("cine_sfx", True) else None,
                               "fps": cfg.get("record_fps", 60), "crf": cfg.get("record_crf", 20)})
         path, info, hit = cached_piece(key, make)
@@ -2250,6 +2328,8 @@ def cinematic_for_video(demo_id: str, video: dict, ffmpeg: Path, ffprobe: Path, 
         return video
     video["cine"] = dst.name
     video["cine_info"] = make(dst)
+    if no_data:
+        video["cine_info"]["effects"].append("regular look (the demo is gone)")
     return video
 
 

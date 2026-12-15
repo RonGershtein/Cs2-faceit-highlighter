@@ -96,6 +96,7 @@
       <span class="muted hint-inline">Whose plays go into squad montages, and how each one appears on the player card in videos</span>
     </div>
     <div class="squad-team">
+      <div class="sq-photo" id="sq-team-photo"></div>
       <div class="field"><label for="sq-team">Team name</label><input type="text" id="sq-team" maxlength="40" autocomplete="off" placeholder="Squad"></div>
       <label class="opt"><input type="checkbox" id="sq-intro" checked> <span>Start montages with the intro card (team name, matches and dates, the stats of the plays)</span></label>
     </div>
@@ -220,6 +221,10 @@
       <label class="sq-tile"><input type="radio" name="multi-style" id="multi-plain"><b>As recorded</b><span id="multi-plain-desc">The clips joined as they are, with the game sound</span></label>
     </div>
     <div class="sq-sub" id="multi-cine-opts">
+      <div class="sq-row"><span class="sq-k" id="multi-hud-label">Look</span>
+        <div class="seg sq-seg" role="radiogroup" aria-labelledby="multi-hud-label" id="multi-hud-seg"><button type="button" role="radio" data-v="regular" aria-checked="true" class="active">Regular</button><button type="button" role="radio" data-v="major" aria-checked="false">Major</button></div></div>
+      <p class="sq-hint" id="multi-hud-hint"></p>
+      <input type="hidden" id="multi-hud" value="regular">
       <div class="sq-row"><label class="sq-k" for="multi-music">Song</label><select id="multi-music"><option value="">Random</option></select></div>
       <div class="sq-row"><span class="sq-k" id="multi-order-label">Order</span>
         <div class="seg sq-seg" role="radiogroup" aria-labelledby="multi-order-label" id="multi-order-seg"><button type="button" role="radio" data-v="song" aria-checked="true" class="active">Fit to the song</button><button type="button" role="radio" data-v="date" aria-checked="false" id="multi-order-mine">Match order</button></div></div>

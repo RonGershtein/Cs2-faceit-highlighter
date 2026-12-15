@@ -82,15 +82,16 @@ class ConfigIn(BaseModel):
     montage_transition: str | None = None
     montage_casters: str | None = None
     cine_grade: str | None = None
+    cine_hud: str | None = None
     cine_look: bool | None = None
 
 
 CONFIG_KEYS = ("my_steamid", "cs2_path", "watch_folder", "export_folder", "tick_step", "watch_interval", "share_email",
                "record_encoder", "montage_slow", "montage_swoop", "montage_outro", "montage_potm", "montage_transition", "cine_grade",
-               "cine_look", "montage_casters")
+               "cine_look", "cine_hud", "montage_casters")
 CHOICES = {"montage_slow": ("song", "all", "none"), "montage_transition": ("mixed", "whip", "zoom", "flash", "none"),
            "montage_casters": ("off", "few", "half", "all"),
-           "cine_grade": ("classic", "teal_orange", "dark")}
+           "cine_grade": ("classic", "teal_orange", "dark"), "cine_hud": ("regular", "major")}
 
 
 @app.get("/api/config")
@@ -673,7 +674,7 @@ class SquadPlayersIn(BaseModel):
 @app.get("/api/squad/players")
 def get_squad_players():
     """The Squad tab: members, the name each one gets on the video's player card, and their photo."""
-    return {"members": _rec().squad_players(), **_rec().load_team()}
+    return {"members": _rec().squad_players(), "team_photo": _rec().team_photo(), **_rec().load_team()}
 
 
 @app.put("/api/squad/players")
