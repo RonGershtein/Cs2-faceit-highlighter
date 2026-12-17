@@ -459,16 +459,14 @@ def test_slow_motion_looks_are_random_per_kill_but_stable():
     assert len({tuple(p) for p in picks}) >= 6                       # different kills get different looks
     assert {f for p in picks for f in p} == set(c.SLOW_FX)
     assert c.slowmo_fx("a.mp4|3.40") == c.slowmo_fx("a.mp4|3.40")    # the same piece every time (the piece cache)
-    segs = [(0.0, 2.0, 1.0), (2.0, 2.7, 0.6), (2.7, 3.9, 0.35), (3.9, 6.0, 1.0)]
-    assert c.slow_start(segs, 3.4) == 2.0 and c.slow_start(segs, 1.0) == 1.0
 
 
 def test_slow_motion_looks_in_the_filter():
     segs = [(0.0, 2.0, 1.0), (2.0, 4.0, 0.35), (4.0, 6.0, 1.0)]
-    fx = [{"src": 3.4, "at": c.out_time(segs, 3.4), "from": 2.0, "fx": ["bloom", "push", "rgb", "trails"]}]
+    fx = [{"src": 3.4, "at": c.out_time(segs, 3.4), "fx": ["bloom", "push", "rgb"]}]
     g = c.build_filter(segs, fps=60, width=1920, height=1080, smooth=False, kills=[3.4], impact=True, look=False,
                        fade=False, has_music=True, game_vol=0.3, music_vol=0.7, texts=[], duck_shots=True, slow_fx=fx)
-    assert "tmix=frames=6" in g and r"between(t\,2.000\,5.970)" in g     # trails from the slow motion up to the kill
+    assert "tmix" not in g                                                # no smeared picture (removed by the user's wish, 2026-12-16)
     assert "gblur=sigma=30" in g and "c1_expr=A" in g and "rgbashift=rh=-10:bh=10" in g
     assert g.count("zoompan=") == 1 and "+0.14*if(lt(in" in g             # the push-in rides on the kill's punch
     assert "lowpass=f=700" in g                                            # the slowed game sound muffled to the kill

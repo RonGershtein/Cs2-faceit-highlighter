@@ -913,7 +913,7 @@ def _impact(kills_rel: list[float], fps: float, shake_rel: float | None = None, 
 
 # ---- the slow-motion looks: each slow-motion kill gets a few of them, picked at random ----------------------------
 
-SLOW_FX = ("bloom", "push", "rgb", "trails")
+SLOW_FX = ("bloom", "push", "rgb")
 SLOW_PUSH = 0.14      # the push-in's zoom at the kill
 KILL_QUIET = (2.5, 1.6)   # seconds before / after a slow-motion kill the game sound does not duck the music
 
@@ -926,30 +926,12 @@ def slowmo_fx(seed: str) -> list[str]:
     return sorted(rnd.sample(SLOW_FX, rnd.choice((1, 2, 2, 3))))
 
 
-def slow_start(segs: list[Seg], t: float) -> float:
-    """Output time where the slow motion around source time `t` begins (its ramp included). Pure function."""
-    acc, start = 0.0, None
-    for a, b, s in segs:
-        if s < 0.999:
-            start = acc if start is None else start
-        else:
-            start = None
-        if a <= t <= b:
-            return start if start is not None else acc + (t - a) / s
-        acc += (b - a) / s
-    return acc
-
-
 def slow_fx_chain(fx: list[dict], width: int) -> str:
     """The filters (after the concat, on output time) for the looks of the slow-motion kills fx = [{"at": the kill,
-    "from": where its slow motion starts, "fx": [...]}]: motion trails up to the kill, a bloom flash and an RGB split
-    on it ("push" is made in the kill's segment, see _impact). "" without any. Pure function; unit-tested."""
+    "fx": [...]}]: a bloom flash and an RGB split on it ("push" is made in the kill's segment, see _impact). "" without any. Pure function; unit-tested."""
     def when(key: str, a, b) -> str:
         return "+".join(f"between(t\\,{a(f):.3f}\\,{b(f):.3f})" for f in fx if key in f["fx"])
     out = []
-    trails = when("trails", lambda f: f["from"], lambda f: f["at"] - 0.03)
-    if trails:
-        out.append(f"tmix=frames=6:weights='1 1 2 2 3 4':enable='{trails}'")
     bloom = when("bloom", lambda f: f["at"], lambda f: f["at"] + 0.45)
     if bloom:
         k = "+".join(f"between(T\\,{f['at']:.3f}\\,{f['at'] + 0.45:.3f})*(1-(T-{f['at']:.3f})/0.45)"
@@ -1028,7 +1010,7 @@ def build_filter(segs: list[Seg], *, fps: float, width: int, height: int, smooth
                  slow_fx: list[dict] | None = None, hud: dict | None = None) -> str:
     """hud: {"idx": input of the Major overlay's frames, "erase": major.feed_boxes of CS2's own kill feed}: the overlay goes
     over the finished picture, so the grade and the zooms leave it alone.
-    slow_fx: the looks of the slow-motion kills [{"src": source time, "at", "from", "fx"}] (slow_fx_chain; "push"
+    slow_fx: the looks of the slow-motion kills [{"src": source time, "at", "fx"}] (slow_fx_chain; "push"
     goes into the kill's segment), and the music is not ducked around them (quiet_key). shake: source time of the kill that shakes the picture; echo: an echo on the slowed-down sound of a
     slow-motion kill; pulse: output times of a light flash on the beat; sfx: [{"idx": input, "at": output time,
     "skip": seconds of the file to skip, "vol"}] sound effects mixed in; music_fx: filters for the music (drop_fx);
@@ -1746,7 +1728,7 @@ def make_cinematic(ffmpeg: Path, ffprobe: Path, src: Path, dst: Path, kill_times
                 if 0.3 <= t_ <= total_out - 0.2 and t_ - last >= 0.9:
                     pulse.append(round(t_, 3))
                     last = t_
-    looks = [{"src": k, "at": out_time(segs, k), "from": slow_start(segs, k), "fx": slowmo_fx(f"{src.name}|{k:.2f}")}
+    looks = [{"src": k, "at": out_time(segs, k), "fx": slowmo_fx(f"{src.name}|{k:.2f}")}
              for k in slow_kills] if opts.get("cine_slow_fx", True) else []
     graph = build_filter(segs, fps=fps, width=width, height=height, smooth=bool(opts.get("cine_smooth")), kills=kills,
                          impact=bool(opts.get("cine_impact")), look=bool(opts.get("cine_look")),
@@ -2322,14 +2304,20 @@ def cinematic_for_video(demo_id: str, video: dict, ffmpeg: Path, ffprobe: Path, 
             progress("done (already made)", 1.0)
         video.update({"cine": path.name, "cine_path": str(path), "cine_info": info, "cache_hit": hit})
         return video
+    part = dst.with_name(dst.stem + ".part.mp4")    # the old version stays playable until the new one is complete
+    try:
+        info = make(part)
+        os.replace(part, dst)
+    finally:
+        part.unlink(missing_ok=True)
     if reel:
         video["reel"] = dst.name
-        video["reel_info"] = make(dst)
+        video["reel_info"] = info
         return video
     video["cine"] = dst.name
-    video["cine_info"] = make(dst)
+    video["cine_info"] = info
     if no_data:
-        video["cine_info"]["effects"].append("regular look (the demo is gone)")
+        info["effects"].append("regular look (the demo is gone)")
     return video
 
 

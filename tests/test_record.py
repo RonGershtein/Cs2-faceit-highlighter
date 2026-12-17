@@ -242,7 +242,7 @@ def test_start_squad_reel_with_picked_highlights(monkeypatch):
     import backend.record as rec
     hs = [hl(1, 9000, 9500), hl(2, 5000, 5600), hl(3, 12000, 12500)]
     monkeypatch.setattr(rec.db, "get_highlights", lambda demo_id: hs)
-    monkeypatch.setattr(rec.threading, "Thread", lambda **kw: type("T", (), {"start": lambda self: None})())
+    monkeypatch.setattr(rec.threading, "Thread", lambda **kw: type("T", (), {"start": lambda self: None, "is_alive": lambda self: False})())
     monkeypatch.setattr(rec, "_squad_job", None)
     r = rec.start_squad_reel("demo1", highlight_ids=[1, 2])
     assert r["highlight_ids"] == [2, 1] and r["label"] == "Montage" and r["picked"]   # match order, only the picked ones
@@ -1116,3 +1116,48 @@ def test_one_song_from_the_last_play_to_the_replays_drop():
     bed = [("a", 0.0, 60.0), ("a", 80.0, 120.0), ("b", 0.0, 100.0)]    # "b" fades in at 94-97
     assert record.one_song(bed, 10.0, 90.0) and record.one_song(bed, 98.0, 150.0)
     assert not record.one_song(bed, 90.0, 120.0)
+
+
+def test_settings_with_a_line_break_keep_the_file_readable(tmp_path, monkeypatch):
+    from backend import config
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.toml")
+    config.write({**config.DEFAULTS, "watch_folder": "C:/a\nb\t\"c\"\\d\x7f"})
+    assert config.load()["watch_folder"] == "C:/a\nb\t\"c\"\\d\x7f"
+
+
+def test_a_stopped_montage_saves_nothing_and_blocks_the_next_until_it_ends(monkeypatch):
+    import threading
+    import pytest
+    from backend import cinematic, record
+    killed = []
+    monkeypatch.setattr(cinematic, "cancel_running_ffmpeg", lambda: killed.append(1) or 1)
+    monkeypatch.setattr(record, "_squad_job", {"status": "running", "stage": "cinematic"})
+    gate = threading.Event()
+    record._squad_start(gate.wait, "test")
+    record.cancel_squad_reel()
+    assert killed and record._squad_job["stage"] == "cancelled"
+    with pytest.raises(RuntimeError, match="still stopping"):
+        record._squad_free()
+    with pytest.raises(RuntimeError, match="cancelled"):
+        record._save_montage(Path("never.mp4"), {})
+    gate.set()
+    record._squad_thread.join(2)
+    record._squad_free()
+
+
+def test_a_failed_remake_keeps_the_old_cinematic_clip(tmp_path, monkeypatch):
+    import pytest
+    from backend import cinematic as c
+    (tmp_path / "d").mkdir()
+    (tmp_path / "d" / "a.mp4").write_bytes(b"clip")
+    old = tmp_path / "d" / "a_cine.mp4"
+    old.write_bytes(b"good old version")
+    monkeypatch.setattr(c, "clip_context", lambda *a: {"highlight": None, "kills": [1.0], "map": "de_nuke"})
+
+    def broken(ffmpeg, ffprobe, src, out, *a, **k):
+        out.write_bytes(b"half")
+        raise RuntimeError("cancelled")
+    monkeypatch.setattr(c, "make_cinematic", broken)
+    with pytest.raises(RuntimeError):
+        c.cinematic_for_video("d", {"file": "a.mp4", "highlight_id": 1, "start_tick": 0, "end_tick": 64}, Path("f"), Path("p"), tmp_path)
+    assert old.read_bytes() == b"good old version" and not list((tmp_path / "d").glob("*.part.mp4"))

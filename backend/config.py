@@ -73,7 +73,7 @@ DEFAULTS: dict = {
     "cine_skip_waits": True,   # a long wait is not fast-forwarded in full: a warp in and out of it, the middle cut
     "cine_ramp": True,         # ease in and out of slow motion instead of a hard cut
     "cine_impact": True,       # zoom punch + flash on each kill
-    "cine_slow_fx": True,      # each slow-motion kill gets 1-3 of: motion trails, push-in, bloom, RGB split (random)
+    "cine_slow_fx": True,      # each slow-motion kill gets 1-3 of: push-in, bloom, RGB split (random)
     "cine_look": True,         # vignette + colour grade
     "cine_grade": "teal_orange",  # the colour grade: "teal_orange", "dark" (cinematic 3D LUTs) or "classic"
     "cine_fade": True,         # fade in/out at the clip edges
@@ -98,6 +98,7 @@ def _toml_value(v) -> str:
     if isinstance(v, (int, float)):
         return str(v)
     s = str(v).replace("\\", "\\\\").replace('"', '\\"')
+    s = "".join(f"\\u{ord(c):04x}" if ord(c) < 32 or ord(c) == 127 else c for c in s)   # a line break would break the file
     return f'"{s}"'
 
 

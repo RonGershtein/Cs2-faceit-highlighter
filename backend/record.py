@@ -2029,6 +2029,28 @@ def squad_highlights(highlights: list[dict], members: list[dict], min_kills: int
 
 
 _squad_job: dict | None = None
+_squad_thread: threading.Thread | None = None
+
+
+def _squad_free() -> None:
+    """Raise unless a new montage job may start: none running, and a stopped one has really ended (its thread would
+    still write into the job)."""
+    if _squad_job and _squad_job.get("status") == "running":
+        raise RuntimeError("a montage is already being made")
+    if _squad_thread and _squad_thread.is_alive():
+        raise RuntimeError("the stopped montage is still stopping: try again in a few seconds")
+
+
+def _squad_start(run, name: str) -> None:
+    global _squad_thread
+    _squad_thread = threading.Thread(target=run, daemon=True, name=name)
+    _squad_thread.start()
+
+
+def _squad_cancelled() -> None:
+    """Raise when the montage job was stopped, before anything is saved."""
+    if not _squad_job or _squad_job.get("status") != "running":
+        raise RuntimeError("cancelled")
 
 
 def squad_progress(st: dict, rec_progress: float = 0.0) -> float:
@@ -2079,8 +2101,7 @@ def start_squad_reel(demo_id: str, min_kills: int = 3, cinematic: bool = True, o
     the whole montage has one look; without, existing cinematic versions are reused.
     highlight_ids: the plays picked by hand on the match page instead of the squad's min_kills+ plays."""
     global _squad_job
-    if _squad_job and _squad_job.get("status") == "running":
-        raise RuntimeError("a montage is already being made")
+    _squad_free()
     recover_recordings([demo_id])
     if highlight_ids is not None:
         want = set(highlight_ids)
@@ -2141,6 +2162,7 @@ def start_squad_reel(demo_id: str, min_kills: int = 3, cinematic: bool = True, o
                 _squad_job.update({"status": "done", "stage": "done", "result": {"file": f, "description": v["description"],
                                                                                   "seconds": v.get("seconds"), "single": True}})
                 return
+            _squad_cancelled()
             entry = compile_long_video(demo_id, recorded, cinematic=cinematic)
             idx = videos_index(demo_id)
             for e in idx.get("long", []):
@@ -2153,7 +2175,7 @@ def start_squad_reel(demo_id: str, min_kills: int = 3, cinematic: bool = True, o
                 traceback.print_exc()
                 _squad_job.update({"status": "error", "stage": "error", "error": str(e)})
 
-    threading.Thread(target=run, daemon=True, name="squad").start()
+    _squad_start(run, "squad")
     return {**_squad_job, "highlights": [{"id": h["id"], "description": h["description"]} for h in hs]}
 
 
@@ -3361,8 +3383,7 @@ def start_library_montage(items: list[dict], title: str = "", overrides: dict | 
     squad_status() with demo_id "montages". order: "mine" (the order picked in the tray) or "song" (the order that
     fits the song, plan_montage). casters: "off", "few", "half" or "all" (plan_caster_lines)."""
     global _squad_job
-    if _squad_job and _squad_job.get("status") == "running":
-        raise RuntimeError("a montage is already being made")
+    _squad_free()
     if not FFMPEG_EXE.exists():
         raise RuntimeError("FFmpeg is not installed (Install HLAE + FFmpeg)")
     plays = montage_plays(items)
@@ -3397,7 +3418,7 @@ def start_library_montage(items: list[dict], title: str = "", overrides: dict | 
                 traceback.print_exc()
                 _squad_job.update({"status": "error", "stage": "error", "error": str(e)})
 
-    threading.Thread(target=run, daemon=True, name="montage").start()
+    _squad_start(run, "montage")
     return dict(_squad_job)
 
 
@@ -3493,8 +3514,7 @@ def start_recap(date_from: str, date_to: str, min_kills: int = 3, best_of: int |
     match's plays made cinematic with ONE song for that match (a different song for the next match when there
     are enough tracks), the matches joined oldest first, saved with the montages."""
     global _squad_job
-    if _squad_job and _squad_job.get("status") == "running":
-        raise RuntimeError("a montage is already being made")
+    _squad_free()
     if not FFMPEG_EXE.exists():
         raise RuntimeError("FFmpeg is not installed (Install HLAE + FFmpeg)")
     matches = _recap_matches()
@@ -3537,7 +3557,7 @@ def start_recap(date_from: str, date_to: str, min_kills: int = 3, best_of: int |
                 traceback.print_exc()
                 _squad_job.update({"status": "error", "stage": "error", "error": str(e)})
 
-    threading.Thread(target=run, daemon=True, name="recap").start()
+    _squad_start(run, "recap")
     return dict(_squad_job)
 
 
@@ -3598,6 +3618,7 @@ def squad_intro(kind: str, plays: list[tuple[str, dict]], dates: dict[str, str |
 
 def _save_montage(out: Path, entry: dict) -> None:
     """Add a finished video to the montages index and copy it to <export folder>/montages (entry["exported"])."""
+    _squad_cancelled()
     if _squad_job.get("note"):
         entry["note"] = _squad_job["note"]
     _write_montages(montages_index() + [entry])
@@ -3663,8 +3684,7 @@ def start_multi_squad(demo_ids: list[str], min_kills: int = 3, title: str = "", 
     saved with the montages. order: "song" (the plays in the order that fits the soundtrack, plan_montage),
     "date" (match order) or "" (config montage_order). casters: "off", "few", "half" or "all" (plan_caster_lines)."""
     global _squad_job
-    if _squad_job and _squad_job.get("status") == "running":
-        raise RuntimeError("a montage is already being made")
+    _squad_free()
     if not FFMPEG_EXE.exists():
         raise RuntimeError("FFmpeg is not installed (Install HLAE + FFmpeg)")
     reorder = montage_reorders({"song": True, "date": False}.get(order))
@@ -3746,7 +3766,7 @@ def start_multi_squad(demo_ids: list[str], min_kills: int = 3, title: str = "", 
                 traceback.print_exc()
                 _squad_job.update({"status": "error", "stage": "error", "error": str(e)})
 
-    threading.Thread(target=run, daemon=True, name="squad-multi").start()
+    _squad_start(run, "squad-multi")
     return {**_squad_job, "plan": plan}
 
 
@@ -3766,5 +3786,8 @@ def recap_period_name(date_from: str, date_to: str) -> str:
 
 
 def cancel_squad_reel() -> None:
+    """Stop the montage job: marked stopped first (so it saves nothing), then its FFmpeg killed."""
+    from . import cinematic as cine
     if _squad_job and _squad_job.get("status") == "running":
         _squad_job.update({"status": "error", "stage": "cancelled", "error": "cancelled"})
+        cine.cancel_running_ffmpeg()
