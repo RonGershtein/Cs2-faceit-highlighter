@@ -2249,7 +2249,11 @@ def pre_render_while_recording(predict, overrides: dict | None, intro: bool, reo
 def _piece_kwargs(pp: dict, overrides: dict | None) -> dict:
     """cinematic_for_video's arguments for a montage piece planned as pp (plan_montage per_play): the play of the
     montage's replay has its slow motion on its last kill."""
-    return {"overrides": {**(overrides or {}), "cine_kills": "last"} if pp.get("replay") else overrides,
+    if load_config().get("montage_slow") == "none":   # no slow motion; the drop kills keep their place, at normal speed
+        overrides = {**(overrides or {}), "cine_kills": "none"}
+    elif pp.get("replay"):
+        overrides = {**(overrides or {}), "cine_kills": "last"}
+    return {"overrides": overrides,
             "montage_piece": True, "slow": pp.get("slow", True), "lead": pp.get("lead"), "trim": pp.get("trim", 0.0),
             "t_in": pp.get("t_in"), "t_out": pp.get("t_out"), "swoop": bool(pp.get("swoop")), "retime": pp.get("retime"),
             "pulse": pp.get("pulse")}
@@ -2631,7 +2635,8 @@ def _plan_finale(cine, finale: tuple[str, dict], opts0: dict, ffprobe: Path, son
     again on the soundtrack that wins. Returns {"tuned", "landed" (the planned plays'), "bed": [(song, start, end)],
     "follow", "downbeats", "potm": {"card", "drop", "strength", "per_play"}}."""
     d, v = finale
-    vs = play_variants(cine, d, v, {**opts0, "cine_kills": "last"}, ffprobe)   # its slow motion on the last kill
+    # its slow motion (or, with none, its drop) on the last kill
+    vs = play_variants(cine, d, v, {**opts0, "cine_kills": "none" if opts0["cine_kills"] == "none" else "last"}, ffprobe)
     rv = vs[0]
     infos: dict[str, dict | None] = {}
 
@@ -2781,8 +2786,8 @@ def _plan_montage(plays: list[tuple[str, dict]], overrides: dict | None, intro: 
     cfg0 = load_config()
     opts0 = cine.options(cfg0, overrides)
     slow_mode = str(cfg0.get("montage_slow", "song"))    # "song" | "all" | "none": which plays get slow motion
-    if slow_mode == "none":
-        plan["per_play"] = [{"slow": False} for _ in plays]
+    if slow_mode == "none":   # planned like "song", every play at normal speed: kills still land on the drops
+        opts0, slow_mode = {**opts0, "cine_kills": "none"}, "song"
     if not (opts0.get("cine_music_sync") and float(opts0.get("cine_music_volume", 0.7)) > 0 and not opts0.get("cine_voice")):
         return plan
     # a short montage (or drop planning off): every play as it is, in the given order, only timed to the music
@@ -2874,6 +2879,7 @@ def _plan_montage(plays: list[tuple[str, dict]], overrides: dict | None, intro: 
                  "drops_at": landed, "beat": float(info.get("beat") or 0.5),
                  "note": (f"timed to the song: {hits} kill{'s' if hits != 1 else ''} on a drop, the others on the beat" if light
                           else f"plays ordered to the song: {hits} of {len(plays)} kills on a drop" if montage_reorders(reorder)
+                          else f"no slow motion, {hits} kill{'s' if hits != 1 else ''} on a drop" if opts0["cine_kills"] == "none"
                           else f"{sum(1 for c in tuned if c['slow'])} of {len(plays)} plays in slow motion, {hits} on a drop") + potm_note})
     return plan
 

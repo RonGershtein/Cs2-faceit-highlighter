@@ -477,3 +477,11 @@ def test_slow_motion_looks_in_the_filter():
     only_push = c.build_filter(segs, fps=60, width=1920, height=1080, smooth=False, kills=[3.4], impact=False, look=False,
                                fade=False, has_music=False, game_vol=1, music_vol=0, texts=[], slow_fx=[{**fx[0], "fx": ["push"]}])
     assert "zoompan=z='1+0.08*0+0.14" in only_push and "eq=brightness" not in only_push
+
+
+def test_no_slow_motion_still_marks_the_drop_kill():
+    o = c.options({}, {"cine_kills": "none", "cine_trim": "off", "cine_ramp": True})
+    assert o["cine_kills"] == "none"
+    t = c.clip_timing([2.0, 5.0], 8.0, o)
+    assert abs(t["seconds"] - 8.0) < 1e-6                   # nothing slowed down
+    assert t["slows"] == [False, True] and abs(t["hit"] - 5.0) < 1e-6   # the last kill still carries the drop

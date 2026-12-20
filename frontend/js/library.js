@@ -213,7 +213,7 @@
   segment('multi-min-seg', 'multi-min', () => multiPreview());
   const setOrder = segment('multi-order-seg', 'multi-order', (v) => { $('multi-order-hint').textContent = orderHint(v); });
   setOrder('song');
-  const SLOW_HINT = { song: 'Slow motion only where a kill lands on a drop of the song.', all: 'Every kill in slow motion.', none: 'Everything at normal speed.' };
+  const SLOW_HINT = { song: 'Slow motion only where a kill lands on a drop of the song.', all: 'Every kill in slow motion.', none: 'Everything at normal speed; a kill still lands on each drop of the song.' };
   const setSlow = segment('multi-slow-seg', 'multi-slow', (v) => { $('multi-slow-hint').textContent = SLOW_HINT[v]; });
   setSlow('song');
   const CASTER_HINT = { off: 'No caster lines.', few: 'A caster line about every fourth play, spread over the montage: the best play of each four gets it (a 3K too, when it is the best).',

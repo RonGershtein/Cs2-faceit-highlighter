@@ -87,7 +87,8 @@ def options(cfg: dict | None = None, overrides: dict | None = None) -> dict:
         except (TypeError, ValueError):
             pass
     out["cine_slow"] = min(0.95, max(0.1, float(out["cine_slow"])))
-    out["cine_kills"] = "all" if str(out["cine_kills"]).lower() == "all" else "last"
+    kills_mode = str(out["cine_kills"]).lower()
+    out["cine_kills"] = kills_mode if kills_mode in ("all", "none") else "last"
     mode = str(out["cine_trim"]).lower()
     out["cine_trim"] = mode if mode in TRIM_MODES else ("cut" if mode in ("1", "true", "yes", "on") else "off")
     out["cine_trim_lead"] = min(15.0, max(0.5, float(out["cine_trim_lead"])))
@@ -1507,9 +1508,10 @@ def plan_clip(kill_times: list[float], duration: float, opts: dict):
     used by the montage planner to know in advance where each play's kills land. opts may carry "_no_slow" (this
     play runs without slow motion) and "_lead" (seconds kept before the first kill: shifts its kills in time).
     plan(keep) gives the (start, end, speed) segments. Pure function; unit-tested."""
-    slow = float(opts["cine_slow"])
+    # cine_kills "none": no slow motion, but the last kill is still the one put on a drop (speed 1.0 around it)
+    slow = 1.0 if opts["cine_kills"] == "none" else float(opts["cine_slow"])
     kills = sorted(k for k in kill_times if 0 <= k <= duration)
-    slow_kills = [] if opts.get("_no_slow") else (kills[-1:] if opts["cine_kills"] == "last" else kills)
+    slow_kills = [] if opts.get("_no_slow") else (kills if opts["cine_kills"] == "all" else kills[-1:])
     mode = opts.get("cine_trim", "off")
     lead = opts.get("_lead")
     if mode in ("cut", "fast"):
@@ -1729,7 +1731,7 @@ def make_cinematic(ffmpeg: Path, ffprobe: Path, src: Path, dst: Path, kill_times
                     pulse.append(round(t_, 3))
                     last = t_
     looks = [{"src": k, "at": out_time(segs, k), "fx": slowmo_fx(f"{src.name}|{k:.2f}")}
-             for k in slow_kills] if opts.get("cine_slow_fx", True) else []
+             for k in slow_kills] if opts.get("cine_slow_fx", True) and opts["cine_kills"] != "none" else []
     graph = build_filter(segs, fps=fps, width=width, height=height, smooth=bool(opts.get("cine_smooth")), kills=kills,
                          impact=bool(opts.get("cine_impact")), look=bool(opts.get("cine_look")),
                          fade=bool(opts.get("cine_fade")), has_music=has_music,
