@@ -485,3 +485,11 @@ def test_no_slow_motion_still_marks_the_drop_kill():
     t = c.clip_timing([2.0, 5.0], 8.0, o)
     assert abs(t["seconds"] - 8.0) < 1e-6                   # nothing slowed down
     assert t["slows"] == [False, True] and abs(t["hit"] - 5.0) < 1e-6   # the last kill still carries the drop
+
+
+def test_picture_card_args_fill_the_frame_and_match_the_pieces():
+    from backend import cinematic as cm
+    a = cm.picture_card_args(Path("ffmpeg"), Path("p.png"), Path("o.mp4"), 1920, 1080, 60, 48000, 2, 20, seconds=4.5)
+    fc = a[a.index("-filter_complex") + 1]
+    assert "force_original_aspect_ratio=increase,crop=3840:2160" in fc and "s=1920x1080" in fc
+    assert a[a.index("-frames:v") + 1] == "270" and a[a.index("-ar") + 1] == "48000" and a[a.index("-ac") + 1] == "2"

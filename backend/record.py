@@ -2361,7 +2361,7 @@ def pick_caster_lines(plan: list[dict], total: float, duration_of, pick) -> list
     for ln in sorted(plan, key=lambda x: x["at"]):
         if ln["at"] < free_at:
             continue
-        f = pick(ln["slot"], ln["prefer"])
+        f = ln.get("file") or pick(ln["slot"], ln["prefer"])     # a broadcast moment comes already fitted
         if f is None:
             continue
         d = float(duration_of(f) or 0) or 1.5
@@ -2369,6 +2369,25 @@ def pick_caster_lines(plan: list[dict], total: float, duration_of, pick) -> list
             continue
         out.append((f, ln["at"]))
         free_at = ln["at"] + d + CASTER_GAP
+    return out
+
+
+def broadcast_caster_plan(plan: list[dict], rows: list[dict], moments: list[dict], materialize) -> list[dict]:
+    """plan_caster_lines with each chosen play's short line swapped for a whole broadcast moment fitted to that play
+    (voice.pick_moment: its scream on the play's final kill, starting no earlier than the play before it began), and
+    no start line. materialize(fit) -> the fitted file. [] when there are no moments, so the short lines stay."""
+    from . import voice
+    if not moments:
+        return []
+    out, used = [], set()
+    for ln in plan:
+        if ln["play"] is None:
+            continue
+        r = rows[ln["play"]]
+        fit = voice.pick_moment(moments, r["span"][0], r["span"][1], max(r["kills"]), used)
+        if fit:
+            used.add(fit["path"])
+            out.append({**ln, "at": fit["at"], "file": materialize(fit)})
     return out
 
 
@@ -2387,9 +2406,11 @@ def _caster_lines(plays: list[tuple[str, dict]], infos: list[dict], amount: str,
             h = (v.get("ctx") or {}).get("highlight") or next((x for x in db.get_highlights(d) if x["id"] == v.get("highlight_id")), None)
             rows.append({"kills": [t + float(k) for k in inf.get("kills_out") or inf.get("hits") or []],
                          "score": play_score(v, h), "type": (h or {}).get("type") or v.get("type"),
-                         "n": len((h or {}).get("kills") or [])})
+                         "n": len((h or {}).get("kills") or []), "span": (t, t + float(inf.get("seconds") or 0))})
         t += float(inf.get("seconds") or 0)
     plan = plan_caster_lines(rows, amount, start=intro_secs)
+    if cine.options(load_config()).get("cine_voice_broadcast"):
+        plan = broadcast_caster_plan(plan, rows, voice.broadcast_moments(), lambda fit: voice.fitted_file(FFMPEG_EXE, fit)) or plan
     return pick_caster_lines(plan, total, lambda f: cine.probe_duration(ffprobe, f), lambda slot, prefer: voice.pick(slot, prefer))
 
 
@@ -3275,6 +3296,14 @@ def _render_song_montage(plays: list[tuple[str, dict]], overrides: dict | None, 
                 infos.append({"seconds": secs})
             else:
                 card.unlink(missing_ok=True)
+        if last and pieces:      # the squad's end picture (data/players/end-picture.*), when there is one
+            pic = work_dir / f"montage_endpic_{stamp}.mp4"
+            secs = cine.make_end_picture(FFMPEG_EXE, ffprobe, pieces[0], pic, int(load_config().get("record_crf", 20)))
+            if secs:
+                pieces.append(pic)
+                infos.append({"seconds": secs})
+            else:
+                pic.unlink(missing_ok=True)
         if last:
             _squad_job.update({"stage": "joining", "piece": "joining the plays"})
         total, hit, duck = montage_timeline(infos)
@@ -3323,7 +3352,9 @@ def _render_song_montage(plays: list[tuple[str, dict]], overrides: dict | None, 
                 raise RuntimeError("adding the song failed: " + r.stderr[-400:])
             song = music.name
         elif voices:
-            r = subprocess.run(cine.voice_over_args(FFMPEG_EXE, joined, out, voices, voice_vol), capture_output=True, text=True)
+            r = subprocess.run(cine.voice_over_args(FFMPEG_EXE, joined, out, voices, voice_vol,
+                                                    durs=[(cine.probe_duration(ffprobe, f) or 4.0) for f, _ in voices]),
+                               capture_output=True, text=True)
             if r.returncode != 0 or not out.exists():
                 raise RuntimeError("adding the caster lines failed: " + r.stderr[-400:])
         else:

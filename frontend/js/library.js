@@ -228,6 +228,7 @@
       const c = await API.getConfig();
       setSlow(c.montage_slow || 'song');
       setCasters(c.montage_casters || 'off');
+      $('multi-broadcast').checked = !!c.cine_voice_broadcast;
       setHud(c.cine_hud || 'regular');
       $('multi-grade').value = c.cine_look === false ? 'off' : (c.cine_grade || 'teal_orange');
       $('multi-trans').value = c.montage_transition || 'mixed';
@@ -238,7 +239,7 @@
   }
   function montageLook() {
     const g = $('multi-grade').value;
-    return { cine_hud: $('multi-hud').value, montage_slow: $('multi-slow').value, montage_casters: $('multi-casters').value, montage_transition: $('multi-trans').value, montage_outro: $('multi-outro').checked, montage_potm: $('multi-potm').checked,
+    return { cine_hud: $('multi-hud').value, montage_slow: $('multi-slow').value, montage_casters: $('multi-casters').value, cine_voice_broadcast: $('multi-broadcast').checked, montage_transition: $('multi-trans').value, montage_outro: $('multi-outro').checked, montage_potm: $('multi-potm').checked,
       montage_swoop: $('multi-swoop').checked, cine_look: g !== 'off', ...(g !== 'off' ? { cine_grade: g } : {}) };
   }
   $('multi-cine').addEventListener('change', syncMultiStyle);

@@ -1161,3 +1161,15 @@ def test_a_failed_remake_keeps_the_old_cinematic_clip(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError):
         c.cinematic_for_video("d", {"file": "a.mp4", "highlight_id": 1, "start_tick": 0, "end_tick": 64}, Path("f"), Path("p"), tmp_path)
     assert old.read_bytes() == b"good old version" and not list((tmp_path / "d").glob("*.part.mp4"))
+
+
+def test_broadcast_caster_plan_fits_a_moment_per_chosen_play_and_drops_the_start_line():
+    from backend import record as r
+    rows = [{"kills": [3.0, 8.0], "span": (0.0, 10.0)}, {"kills": [16.0], "span": (10.0, 20.0)}]
+    plan = [{"slot": "start", "prefer": [], "at": 0.3, "play": None},
+            {"slot": "final", "prefer": [], "at": 8.4, "play": 0}, {"slot": "final", "prefer": [], "at": 16.4, "play": 1}]
+    moments = [{"path": f"m{i}", "dur": 8.0, "peak": 5.0, "starts": [0.0], "ends": [8.0]} for i in range(2)]
+    out = r.broadcast_caster_plan(plan, rows, moments, lambda fit: fit["path"])
+    assert [ln["at"] for ln in out] == [3.0, 11.0]                   # scream (5 s in) on each play's final kill
+    assert len({ln["file"] for ln in out}) == 2                       # no moment twice while another fits
+    assert r.broadcast_caster_plan(plan, rows, [], lambda f: f) == []  # no moments: the short lines stay

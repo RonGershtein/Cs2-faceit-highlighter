@@ -74,3 +74,26 @@ def test_pick_respects_pins(vdir):
     assert voice.parse_pins('{"final": ["a.mp3"], "bogus": 1}') == {"start": [], "kill": [], "final": ["a.mp3"]}
     assert voice.parse_pins("not json") == {"start": [], "kill": [], "final": []}
     assert voice.parse_pins({"kill": ["2/x.mp3", 5]}) == {"start": [], "kill": ["2/x.mp3"], "final": []}
+
+
+def test_fit_moment_lands_the_scream_on_the_final_kill():
+    m = {"path": "m.mp3", "dur": 12.0, "peak": 8.0, "starts": [0.0, 3.0, 6.5], "ends": [2.8, 6.3, 10.0, 12.0]}
+    f = voice.fit_moment(m, 0.0, 14.0, kill=10.0)          # room for all of it
+    assert (f["at"], f["off"], f["len"]) == (2.0, 0.0, 12.0)
+    f = voice.fit_moment(m, 0.0, 14.0, kill=6.0)           # would start before the play: front trimmed at a sentence
+    assert f["off"] == 3.0 and f["at"] == 1.0 and f["at"] + m["peak"] - f["off"] == 6.0
+    f = voice.fit_moment(m, 0.0, 7.0, kill=6.0)            # tail runs past the play (+1.5 s slack): cut at a sentence end
+    assert f["off"] + f["len"] == 10.0
+    assert voice.fit_moment(m, 0.0, 14.0, kill=0.5) is None   # the scream's sentence itself would be cut
+
+
+def test_pick_moment_prefers_the_least_trimmed_and_unused(vdir):
+    a = {"path": "a", "dur": 6.0, "peak": 4.0, "starts": [0.0], "ends": [6.0]}
+    b = {"path": "b", "dur": 20.0, "peak": 4.0, "starts": [0.0], "ends": [6.0, 20.0]}
+    assert voice.pick_moment([a, b], 0.0, 8.0, kill=5.0)["path"] == "a"
+    assert voice.pick_moment([a, b], 0.0, 8.0, kill=5.0, used={"a"})["path"] == "b"
+    (vdir / "broadcast").mkdir()
+    (vdir / "broadcast" / "x.mp3").write_bytes(b"x")
+    (vdir / "broadcast" / "x.json").write_text('{"dur": 10, "peak": 7, "starts": [0], "ends": [10]}')
+    (vdir / "broadcast" / "y.json").write_text('{"dur": 10, "peak": 7}')     # no audio: skipped
+    assert [m["path"].name for m in voice.broadcast_moments()] == ["x.mp3"]

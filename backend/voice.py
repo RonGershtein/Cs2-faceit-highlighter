@@ -5,9 +5,15 @@ data/voice/<slot>/<sub>/*.mp3|wav    lines for one situation: the highlight type
                                      ninja_defuse) for the start/final slots, the kill number (2, 3, 4, 5) for the
                                      kill slot. A matching sub-folder wins when it has files, else a generic line plays.
 Files are real caster recordings, added through the UI (upload) or cut from a longer recording with cut().
+
+data/voice/broadcast/<name>.mp3 + <name>.json   whole broadcast moments (10-30 s of a tournament highlights video,
+                                     the game sound removed): {"dur", "peak": where the scream starts, "starts" /
+                                     "ends": the sentences' edges, in seconds}. With cine_voice_broadcast one moment
+                                     is fitted to a play (fit_moment) instead of the start/kill/final lines.
 """
 from __future__ import annotations
 
+import json
 import random
 import re
 import subprocess
@@ -118,3 +124,74 @@ def cut(ffmpeg: Path, src: Path, start: float, end: float, slot: str, name: str,
         raise RuntimeError("ffmpeg failed: " + r.stderr[-300:])
     return dst
 
+
+
+def broadcast_moments() -> list[dict]:
+    """The broadcast moments that have both an audio file and a readable sidecar."""
+    out, d = [], VOICE_DIR / "broadcast"
+    for js in sorted(d.glob("*.json")) if d.is_dir() else []:
+        audio = next((js.with_suffix(e) for e in VOICE_EXT if js.with_suffix(e).is_file()), None)
+        try:
+            m = json.loads(js.read_text(encoding="utf-8"))
+            dur, peak = float(m["dur"]), float(m["peak"])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if audio and 0 <= peak < dur:
+            out.append({"path": audio, "dur": dur, "peak": peak, "starts": sorted(map(float, m.get("starts") or [0.0])),
+                        "ends": sorted(map(float, m.get("ends") or [dur]))})
+    return out
+
+
+def fit_moment(m: dict, p0: float, p1: float, kill: float, slack: float = 1.5) -> dict | None:
+    """Fit a broadcast moment into a play that runs [p0, p1] (output seconds) so its scream lands on the final kill.
+    {"path", "at": where it plays, "off": from where in the file, "len": for how long, "cost": seconds trimmed plus
+    quiet lead}, or None when it cannot fit. Trims only at sentence edges: the front to the first sentence that starts
+    after the play has begun, the tail to the last sentence that ends before p1 + slack (a hard cut with a fade when
+    no sentence end fits but the scream is still heard for 1.5 s). Never stretched. Pure function; unit-tested."""
+    dur, peak = m["dur"], m["peak"]
+    at, off = kill - peak, 0.0
+    if at < p0:
+        off = next((s for s in m["starts"] if s >= p0 - at - 0.05 and s <= peak + 0.05), None)
+        if off is None:
+            return None
+        at += off
+    limit = p1 + slack - at + off          # the file time it may reach
+    end = dur
+    if end > limit:
+        end = max((e for e in m["ends"] if peak + 1.0 <= e <= limit), default=None)
+        if end is None:
+            if limit < peak + 1.5:
+                return None
+            end = limit
+    return {"path": m["path"], "at": round(at, 3), "off": round(off, 3), "len": round(end - off, 3),
+            "cost": round(off + (dur - end) + 0.3 * max(0.0, at - p0), 3)}
+
+
+def pick_moment(moments: list[dict], p0: float, p1: float, kill: float, used: set | None = None) -> dict | None:
+    """The moment that fits the play best (least trimmed, fewest quiet seconds before it), picked at random among
+    those within 1.5 s of the best so a montage does not always get the same one; a moment in `used` (paths) is
+    taken only when nothing else fits."""
+    fits = [f for f in (fit_moment(m, p0, p1, kill) for m in moments) if f]
+    fresh = [f for f in fits if f["path"] not in (used or set())] or fits
+    if not fresh:
+        return None
+    best = min(f["cost"] for f in fresh)
+    return random.choice([f for f in fresh if f["cost"] <= best + 1.5])
+
+
+def fitted_file(ffmpeg: Path, fit: dict) -> Path:
+    """The fitted part of a moment as its own file (short fades where it was trimmed), cached by file, offset and length."""
+    src = Path(fit["path"])
+    fit_dir = VOICE_DIR / ".fit"     # moments trimmed to a play, rebuilt on demand
+    fit_dir.mkdir(parents=True, exist_ok=True)
+    dst = fit_dir / f"{src.stem}_{int(fit['off'] * 100)}_{int(fit['len'] * 100)}.mp3"
+    if dst.exists() and dst.stat().st_mtime >= src.stat().st_mtime:
+        return dst
+    fin = 0.12 if fit["off"] > 0 else 0.02
+    r = subprocess.run([str(ffmpeg), "-v", "error", "-y", "-ss", f"{fit['off']:.3f}", "-t", f"{fit['len']:.3f}", "-i", str(src),
+                        "-af", f"afade=t=in:st=0:d={fin},afade=t=out:st={max(0.0, fit['len'] - 0.4):.3f}:d=0.4",
+                        "-c:a", "libmp3lame", "-q:a", "3", str(dst)], capture_output=True, text=True)
+    if r.returncode != 0 or not dst.exists():
+        dst.unlink(missing_ok=True)
+        raise RuntimeError("ffmpeg failed: " + r.stderr[-300:])
+    return dst

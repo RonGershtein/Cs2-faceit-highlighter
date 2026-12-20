@@ -38,7 +38,7 @@ CARD_BG = "0x2a2f3a"                   # blank avatar colour
 OPTION_KEYS = ("cine_slow", "cine_kills", "cine_smooth", "cine_game_volume", "cine_music_volume", "cine_music",
                "cine_music_sync", "cine_kill_beats", "cine_drop_fx", "cine_sfx", "cine_sfx_volume", "cine_duck", "cine_beat_fx", "cine_trim", "cine_trim_lead", "cine_fast", "cine_skip_waits", "cine_ramp",
                "cine_impact", "cine_slow_fx", "cine_look", "cine_grade", "cine_hud", "cine_clutch", "cine_fade", "cine_title", "cine_counter", "cine_card", "cine_voice",
-               "cine_voice_volume", "cine_voice_pick")
+               "cine_voice_volume", "cine_voice_pick", "cine_voice_broadcast")
 TRIM_MODES = ("off", "cut", "fast")   # dead time between kills: keep / drop / fast-forward
 
 Seg = tuple[float, float, float]   # (start, end, speed) in source seconds; speed 1.0 = normal, 0.35 = slow motion
@@ -1427,6 +1427,14 @@ def plan_voices(segs: list[Seg], kills: list[float], total: float, highlight: di
     return out
 
 
+def broadcast_voice(ffmpeg: Path, segs: list[Seg], kills: list[float]) -> list[tuple[Path, float]]:
+    """One broadcast moment for the whole clip, its scream on the final kill (voice.fit_moment); [] without moments."""
+    if not kills:
+        return []
+    fit = voice.pick_moment(voice.broadcast_moments(), 0.0, total_duration(segs), out_time(segs, max(kills)))
+    return [(voice.fitted_file(ffmpeg, fit), fit["at"])] if fit else []
+
+
 BELOW_NORMAL_PRIORITY_CLASS = 0x00004000   # Windows process priority
 
 
@@ -1648,7 +1656,9 @@ def make_cinematic(ffmpeg: Path, ffprobe: Path, src: Path, dst: Path, kill_times
     if float(opts.get("_trim") or 0) > 0:          # a montage play ends on a beat: its tail is cut that much
         segs = absorb_slivers(trim_out_end(segs, float(opts["_trim"])))
     pins = voice.parse_pins(opts.get("cine_voice_pick"))
-    voices = plan_voices(segs, kills, total_duration(segs), highlight, pins=pins) if opts.get("cine_voice") else []
+    broadcast = bool(opts.get("cine_voice") and opts.get("cine_voice_broadcast"))
+    voices = (broadcast_voice(ffmpeg, segs, kills) if broadcast else
+              plan_voices(segs, kills, total_duration(segs), highlight, pins=pins) if opts.get("cine_voice") else [])
     pad = 0.0
     durs: dict[Path, float] = {}
     if voices:
@@ -1662,7 +1672,8 @@ def make_cinematic(ffmpeg: Path, ffprobe: Path, src: Path, dst: Path, kill_times
             if mode in ("cut", "fast") and keep[-1][1] < duration - 0.05:
                 keep[-1] = (keep[-1][0], min(duration, keep[-1][1] + need * 1.2))
                 segs = plan(keep)
-                voices = plan_voices(segs, kills, total_duration(segs), highlight, choice=voices)
+                if not broadcast:     # a moment stays where it is: its scream is on the final kill, which did not move
+                    voices = plan_voices(segs, kills, total_duration(segs), highlight, choice=voices)
             else:
                 pad = need
                 break
@@ -1869,10 +1880,12 @@ def montage_music_args(ffmpeg: Path, video: Path, music: Path, dst: Path, total:
                    "-b:a", "192k", "-movflags", "+faststart", "-t", f"{total:.3f}", str(dst)]
 
 
-def voice_over_args(ffmpeg: Path, video: Path, dst: Path, voices: list[tuple[Path, float]], voice_vol: float = 1.0) -> list[str]:
+def voice_over_args(ffmpeg: Path, video: Path, dst: Path, voices: list[tuple[Path, float]], voice_vol: float = 1.0,
+                    durs: list[float] | None = None) -> list[str]:
     """FFmpeg command laying caster lines (file, time) over a video that has no song, the game sound dipping to half
-    under them. The video stream is copied. Pure function; unit-tested."""
-    win = "+".join(f"between(t\\,{at - 0.25:.2f}\\,{at + 4.0:.2f})" for _, at in voices)
+    under them (for each line's duration in durs, else 4 s). The video stream is copied. Pure function; unit-tested."""
+    durs = durs or [4.0] * len(voices)
+    win = "+".join(f"between(t\\,{at - 0.25:.2f}\\,{at + d:.2f})" for (_, at), d in zip(voices, durs))
     parts = [f"[0:a]volume='1-0.5*min(1\\,{win})':eval=frame[g]"]
     mix = ["[g]"]
     for j, (_, at) in enumerate(voices):
@@ -2081,6 +2094,38 @@ def make_outro(ffmpeg: Path, ffprobe: Path, last_piece: Path, at: float, dst: Pa
     players = (players or [])[:LINEUP_MAX]
     return _make_card(ffmpeg, ffprobe, last_piece, at, dst, {"big": "GG", "line": team.upper(), "small": stats},
                       crf, OUTRO_LINEUP_SECONDS if players else OUTRO_SECONDS, "outro", players)
+
+
+END_PICTURE = "end-picture"    # data/players/end-picture.<png|jpg|webp>: shown after the end card when present
+END_PICTURE_SECONDS = 4.5
+
+
+def picture_card_args(ffmpeg: Path, photo: Path, dst: Path, width: int, height: int, fps: float, sample_rate: int,
+                      channels: int, crf: int, seconds: float = END_PICTURE_SECONDS) -> list[str]:
+    """FFmpeg command for a still picture as the montage's last shot: it fills the frame (cropped, not stretched),
+    fades in from black, pushes in slowly and fades out. Encoded like the montage pieces so it joins them without
+    re-encoding. Pure function; unit-tested."""
+    frames = max(1, round(seconds * fps))
+    layout = "stereo" if channels == 2 else "mono" if channels == 1 else f"{channels}c"
+    v = (f"[0:v]scale={width * 2}:{height * 2}:force_original_aspect_ratio=increase,crop={width * 2}:{height * 2},"
+         f"zoompan=z='1+0.08*on/{frames}':d={frames}:s={width}x{height}:fps={fps:g}:x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2',"
+         f"fade=t=in:st=0:d=0.6,fade=t=out:st={seconds - 1.0:.2f}:d=1.0,format=yuv420p[v]")
+    return [str(ffmpeg), "-y", "-i", str(photo), "-f", "lavfi", "-t", f"{seconds:.3f}", "-i", f"anullsrc=r={sample_rate}:cl={layout}",
+            "-filter_complex", v, "-map", "[v]", "-map", "1:a", "-frames:v", str(frames), "-c:v", "libx264", "-preset", "veryfast",
+            "-crf", str(crf), "-pix_fmt", "yuv420p", "-r", f"{fps:g}", "-c:a", "aac", "-b:a", "192k",
+            "-ar", str(sample_rate), "-ac", str(channels), "-movflags", "+faststart", "-t", f"{seconds:.3f}", str(dst)]
+
+
+def make_end_picture(ffmpeg: Path, ffprobe: Path, piece: Path, dst: Path, crf: int = 20) -> float:
+    """The end picture (END_PICTURE in data/players) as a shot matching `piece`; its length, 0 without a picture or on failure."""
+    photo = _photo_named(END_PICTURE) if PLAYERS_DIR.is_dir() else None
+    if not photo:
+        return 0.0
+    info = probe_video(ffprobe, piece)
+    sr, ch = probe_audio(ffprobe, piece)
+    r = subprocess.run(picture_card_args(ffmpeg, photo, dst, info["width"], info["height"], float(info["fps"] or 60), sr, ch, crf),
+                       capture_output=True, text=True)
+    return END_PICTURE_SECONDS if r.returncode == 0 and dst.exists() and dst.stat().st_size > 0 else 0.0
 
 
 def lineup_players(plays: list[tuple[dict, int]]) -> list[dict]:
@@ -2327,7 +2372,7 @@ def cinematic_for_video(demo_id: str, video: dict, ffmpeg: Path, ffprobe: Path, 
 
 PIECE_CACHE = DATA_DIR / "cache" / "pieces"
 # options a montage piece does not depend on (it has no music; the song goes over the whole montage afterwards)
-PIECE_IGNORES = ("cine_music", "cine_music_volume", "cine_music_sync", "cine_voice_pick", "cine_voice_volume",
+PIECE_IGNORES = ("cine_music", "cine_music_volume", "cine_music_sync", "cine_voice_pick", "cine_voice_volume", "cine_voice_broadcast",
                  "cine_drop_fx", "cine_duck")
 _inflight: dict[str, threading.Event] = {}   # pieces being made right now, so two jobs never make the same one
 _inflight_lock = threading.Lock()

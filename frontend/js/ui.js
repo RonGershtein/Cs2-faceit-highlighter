@@ -474,7 +474,7 @@
   const CINE_NUM = ['cine_slow', 'cine_game_volume', 'cine_music_volume', 'cine_trim_lead', 'cine_fast', 'cine_voice_volume', 'cine_sfx_volume'];
   const CINE_STR = ['cine_kills', 'cine_music', 'cine_trim', 'cine_grade', 'cine_hud'];
   let voicePins = { start: [], kill: [], final: [] };   // cine_voice_pick: pinned lines per slot (empty = random)
-  const CINE_BOOL = ['cine_smooth', 'cine_music_sync', 'cine_kill_beats', 'cine_drop_fx', 'cine_duck', 'cine_sfx', 'cine_beat_fx', 'cine_skip_waits', 'cine_ramp', 'cine_impact', 'cine_look', 'cine_fade', 'cine_title', 'cine_counter', 'cine_clutch', 'cine_card', 'cine_voice'];
+  const CINE_BOOL = ['cine_smooth', 'cine_music_sync', 'cine_kill_beats', 'cine_drop_fx', 'cine_duck', 'cine_sfx', 'cine_beat_fx', 'cine_skip_waits', 'cine_ramp', 'cine_impact', 'cine_look', 'cine_fade', 'cine_title', 'cine_counter', 'cine_clutch', 'cine_card', 'cine_voice', 'cine_voice_broadcast'];
   const VOICE_SLOTS = ['start', 'kill', 'final'];
   const VOICE_SUB_LABEL = { ace: 'ace', clutch: 'clutch', multikill: 'multikill', knife: 'knife', ninja_defuse: 'ninja', 2: '2nd kill', 3: '3rd kill', 4: '4th kill', 5: '5th kill' };
   let cineInfo = null;
@@ -510,7 +510,7 @@
     const nMusic = $('cine_music').options.length - 1; parts.push(nMusic ? ($('cine_music').value ? `music: ${$('cine_music').value}` : 'music: random track') : 'no music yet');
     if (nMusic) { const sync = [on('cine_music_sync') && 'drop on the kill', on('cine_kill_beats') && 'kills on the beat', on('cine_drop_fx') && 'build-up', on('cine_duck') && 'dips under the shots'].filter(Boolean); if (sync.length) parts.push(sync.join(', ')); }
     const pinned = Object.values(voicePins).reduce((a, l) => a + l.length, 0);
-    parts.push(!on('cine_voice') ? 'casters off' : `real caster lines${pinned ? ` (${pinned} ticked)` : ' (random)'}`);
+    parts.push(!on('cine_voice') ? 'casters off' : on('cine_voice_broadcast') ? 'broadcast casters (whole moments)' : `real caster lines${pinned ? ` (${pinned} ticked)` : ' (random)'}`);
     $('cine-summary').innerHTML = parts.map(x => `<span class="pill">${esc(x)}</span>`).join('');
   }
   function fillCine(info) {
@@ -559,7 +559,7 @@
   }
   document.querySelectorAll('#music-modal input[type=range]').forEach(el => el.addEventListener('input', () => cineRangeLabel(el)));
   $('cine_trim').addEventListener('change', cinePaceVis);
-  const voiceVis = () => { const on = $('cine_voice').checked; $('voice-body').classList.toggle('off', !on); $('cine_voice_volume').disabled = !on; $('voice-off-hint').style.display = on ? 'none' : ''; };
+  const voiceVis = () => { const on = $('cine_voice').checked; $('voice-body').classList.toggle('off', !on); $('cine_voice_volume').disabled = !on; $('cine_voice_broadcast').disabled = !on; $('voice-off-hint').style.display = on ? 'none' : ''; };
   $('cine_voice').addEventListener('change', voiceVis);
   let cineFor = null;   // null = this match's clips; 'squad' = the dialog sets up the squad montage instead
   function setCineMode(mode) {

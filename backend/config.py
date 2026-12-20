@@ -88,6 +88,7 @@ DEFAULTS: dict = {
     "cine_card": True,         # player card: round avatar (data/players/<steam64>.png, blank until added) + nickname
     "cine_voice": False,       # real caster voice lines from data/voice; per run only (cinematic.PER_RUN_KEYS), never saved
     "cine_voice_volume": 1.0,
+    "cine_voice_broadcast": False,   # whole broadcast moments (data/voice/broadcast) fitted to each play instead of the short lines
     "cine_voice_pick": "",      # JSON {"start": [...], "kill": [...], "final": [...]} of pinned lines; empty = random
 }
 
